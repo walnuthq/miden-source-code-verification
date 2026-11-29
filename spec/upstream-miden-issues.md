@@ -38,7 +38,7 @@ dependencies, written so each finding can be filed as an upstream issue.
 | S2  | `miden-standards`                      | The schema commitment component isn't a standard component            | Gap         | Appended by hand to the detection list      |
 | S3  | `miden-standards`                      | Component variants have no stable identifier                          | Improvement | A hand-written name table per variant       |
 | S4  | `miden-standards`                      | `AccountInterface::new` panics instead of returning an error          | Improvement | Constructor avoided                         |
-| S5  | `miden-protocol`                       | No way to ask which package exports become account procedures         | Gap         | Filtering exports by calling convention     |
+| S5  | `miden-protocol`                       | No way to ask which package exports become account procedures         | Gap         | The attribute names repeated as strings     |
 | S6  | `miden-protocol`                       | Protocol procedures don't say whether they change state               | Gap         | A hand-kept list of 126 procedure names     |
 | S7  | `miden-protocol`                       | No way to build `InitStorageData` from a schema's defaults            | Improvement | The CLI's schema walk copied                |
 | V1  | `miden-mast-package` and its types     | The manifest types no longer derive `serde`                           | Gap         | 250 lines of hand-written JSON              |
@@ -183,6 +183,9 @@ Expected repository: `0xMiden/miden-client`.
   to exactly the version the client resolves.
 - **Ask:** re-export `ast::types` (at least `FunctionType`, `CallConv` and
   `Type`) next to the package types.
+- **Status (2026-11-29):** the verifier no longer reads the calling convention
+  (S5), so the pin is gone from `miden-verifier`. `miden-package-metadata`
+  still pins the crate, to walk the signature types.
 
 ### C9. `InputNoteRecord` converts to `Note` through `TryInto`
 
@@ -266,22 +269,25 @@ Expected repository: `0xMiden/protocol` (formerly `miden-base`).
 
 - **Where:** `verify_account_component` and `verify_note_script` in
   `miden-verifier/src/main.rs`.
-- **What we do:** keep only the exports whose signature has
+- **What we did until 2026-11-29:** keep only the exports whose signature has
   `CallConv::ComponentModel`, and treat those as the procedures an account
-  installs (or as a note's entrypoint). Everything else a Rust-compiled package
-  exports is toolchain plumbing: the Wasm-ABI adapter around each procedure,
-  `cabi_realloc`, `init`.
-- **Upstream cause:** this rule is not written down in any API. The only call
-  that yields a component's procedures is `AccountComponent::from_package`,
-  which needs `InitStorageData` the verifier doesn't have.
-- **Risk:** this is the core check of the verification service, and it rests
-  on a convention we inferred.
-- **Ask:** a storage-free call that returns the account procedure roots a
-  package would install (for example on `AccountComponentCode`), and a
-  documented statement of which exports those are.
-- **Our side:** for notes, `NoteScript::from_package(&package)?.root()` already
-  exists (`miden-protocol`, `src/note/script.rs:108`) and could replace our
-  filter.
+  installs (or as a note's entrypoint). It was written for Rust-compiled
+  packages, where everything else was toolchain plumbing. In MASM it was wrong
+  for a procedure the source declares without a signature (`pub proc receive`):
+  the manifest exports it with no signature at all, so an account procedure or
+  a note script written that way was never matched.
+- **What we do now:** go by the attribute, as `miden-protocol` 0.18 does:
+  `@account_procedure` or `@auth_script` for an account's procedures
+  (`AccountComponentCode::exports`, `src/account/component/code.rs`),
+  `@note_script` for a note's entry (`NoteScript::from_package`). The rule is
+  `marked_procedures` in the verifier and `isAccountProcedure` /
+  `isInterfaceProcedure` in `packages/utils/src/manifest.ts`, which the
+  web-viewer reads.
+- **Upstream cause:** the attribute names are private constants
+  (`ACCOUNT_PROCEDURE_ATTRIBUTE`) or spelled in doc comments, so we repeat the
+  strings.
+- **Ask:** export the attribute names, or a call on `Package` that returns the
+  account procedure roots it would install.
 
 ### S6. Protocol procedures don't say whether they change state
 

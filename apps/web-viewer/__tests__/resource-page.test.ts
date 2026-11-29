@@ -17,7 +17,7 @@ const UNAVAILABLE =
 const digest = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as `0x${string}`;
 const at = "2026-11-06T20:33:09.307Z";
 
-// A package exporting `digests` as account procedures (abi 3), with the
+// A package exporting `digests` as account procedures (signed ones, with abi 3), with the
 // manifest its entry file is found by.
 const pkg = (name: string, ...digests: `0x${string}`[]): Package => {
   // Paths as the assembler spells them: the module, then the procedure.
@@ -41,7 +41,7 @@ const pkg = (name: string, ...digests: `0x${string}`[]): Package => {
           source_node: null,
           digest: d,
           signature: { abi: 3, params: [], results: [] },
-          attributes: { attrs: [] },
+          attributes: { attrs: [{ Marker: "account_procedure" }] },
         },
       })),
       dependencies: [],

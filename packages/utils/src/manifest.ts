@@ -168,6 +168,45 @@ export type Dependency = {
   digest: Word;
 };
 
+// What tells an account procedure and a script's entry procedure among a
+// package's exports: the attribute its source marks it with, which is the
+// protocol's own rule (`AccountComponentCode::exports`,
+// `NoteScript::from_package`, `TransactionScript::from_package`).
+const ACCOUNT_PROCEDURE_ATTRIBUTES = ["account_procedure", "auth_script"];
+const ENTRY_PROCEDURE_ATTRIBUTES = ["note_script", "transaction_script"];
+
+// What the checks below read of a `ProcedureExport`. `attributes` is optional
+// for a manifest stored before they were printed.
+type MarkedProcedure = Pick<ProcedureExport, "signature"> & { attributes?: AttributeSet };
+
+const attributeName = (attribute: Attribute) =>
+  "Marker" in attribute
+    ? attribute.Marker
+    : "List" in attribute
+      ? attribute.List.name
+      : attribute.KeyValue.name;
+
+const hasAttribute = ({ attributes }: MarkedProcedure, names: string[]) =>
+  attributes?.attrs.some((attribute) => names.includes(attributeName(attribute))) ?? false;
+
+// Whether an account built from the package has the procedure: it is marked
+// `@account_procedure` or `@auth_script`. Not whether it has a signature: one
+// the source declares without (`pub proc receive`) is exported with `null`,
+// and is an account procedure all the same. Only in a manifest without
+// attributes does the ComponentModel calling convention (abi 3) stand in for
+// them: the assembler gives it to a signed script entry too, so it can't be
+// read next to them.
+export const isAccountProcedure = (procedure: MarkedProcedure) =>
+  procedure.attributes
+    ? hasAttribute(procedure, ACCOUNT_PROCEDURE_ATTRIBUTES)
+    : procedure.signature?.abi === 3;
+
+// Whether the procedure is one the package is for: an account procedure, or a
+// note or transaction script's entry procedure (`@note_script`,
+// `@transaction_script`). The rest of its exports are helpers.
+export const isInterfaceProcedure = (procedure: MarkedProcedure) =>
+  isAccountProcedure(procedure) || hasAttribute(procedure, ENTRY_PROCEDURE_ATTRIBUTES);
+
 // Not the whole `PackageManifest`: `miden-package-metadata` prints only its
 // exports and dependencies.
 export type Manifest = {

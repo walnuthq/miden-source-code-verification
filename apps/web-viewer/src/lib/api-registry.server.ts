@@ -4,6 +4,7 @@ import type {
   VerifiedNoteById,
 } from "miden-source-code-verification-utils/api-registry";
 import type {
+  AttributeSet,
   Dependency,
   FunctionType,
   ProcedureExport,
@@ -19,9 +20,10 @@ import { API_REGISTRY_TIMEOUT_MS, API_REGISTRY_URL } from "@/lib/constants.serve
 // build one without the rest of a `Manifest`.
 
 // Only what the pages read of the shared `Manifest`: each exported procedure's
-// path, digest and signature (its calling convention, `abi`, and its types),
-// for the verification status and the package's procedures, and the packages
-// it was compiled against. Picked
+// path, digest, signature (its types, `null` when the source declares none)
+// and attributes (which tell an account procedure), for the verification
+// status and the package's procedures, and the packages it was compiled
+// against. Picked
 // from the shared types so they can't drift from what the registry serves.
 export type PackageManifest = {
   // `Procedure` is optional as a manifest also exports constants and types,
@@ -29,6 +31,8 @@ export type PackageManifest = {
   exports: {
     Procedure?: Pick<ProcedureExport, "path" | "digest"> & {
       signature: FunctionType | null;
+      // Absent from a manifest stored before they were printed.
+      attributes?: AttributeSet;
     };
     Constant?: unknown;
     Type?: unknown;

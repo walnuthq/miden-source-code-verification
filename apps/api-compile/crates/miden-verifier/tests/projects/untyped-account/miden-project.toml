@@ -1,0 +1,12 @@
+[package]
+name = "untyped-account"
+version = "0.1.0"
+
+[lib]
+kind = "account-component"
+namespace = "untyped_account"
+path = "untyped_account.masm"
+
+[dependencies]
+miden-core = "*"
+miden-protocol = "*"
