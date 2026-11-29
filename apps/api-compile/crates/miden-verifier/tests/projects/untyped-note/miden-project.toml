@@ -1,0 +1,12 @@
+[package]
+name = "untyped-note"
+version = "0.1.0"
+
+[lib]
+kind = "note"
+namespace = "untyped_note"
+path = "untyped_note.masm"
+
+[dependencies]
+miden-core = "*"
+miden-protocol = "*"

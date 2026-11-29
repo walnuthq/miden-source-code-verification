@@ -1,0 +1,10 @@
+#! Exported before the entry procedure, with a signature: not the note script.
+pub proc helper(value: felt) -> felt
+    push.1 add
+end
+
+#! A note script that declares no signature.
+@note_script
+pub proc main
+    push.1 drop
+end

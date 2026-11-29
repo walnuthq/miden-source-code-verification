@@ -6,7 +6,7 @@ import { getVerificationStatus } from "@/lib/verification-status";
 
 const digest = (n: number): Word => `0x${n.toString(16).padStart(64, "0")}`;
 
-// A package exporting `digests` as account procedures (abi 3).
+// A package exporting `digests` as account procedures (signed ones, with abi 3).
 const manifest = (...digests: Word[]): PackageManifest => ({
   exports: digests.map((d, i) => ({
     Procedure: {
@@ -87,6 +87,38 @@ describe("getVerificationStatus", () => {
         ],
       }),
     ).toEqual({ verified: 1, total: 2 });
+  });
+
+  it("counts an account procedure the source declares without a signature", () => {
+    expect(
+      getVerificationStatus({
+        procedures: [digest(1), digest(2)],
+        standardAccountComponents: [],
+        manifests: [
+          {
+            exports: [
+              {
+                Procedure: {
+                  path: "::component::receive",
+                  digest: digest(1),
+                  signature: null,
+                  attributes: { attrs: [{ Marker: "account_procedure" }] },
+                },
+              },
+              {
+                Procedure: {
+                  path: "::component::authenticate",
+                  digest: digest(2),
+                  signature: null,
+                  attributes: { attrs: [{ Marker: "auth_script" }] },
+                },
+              },
+            ],
+            dependencies: [],
+          },
+        ],
+      }),
+    ).toEqual({ verified: 2, total: 2 });
   });
 
   it("ignores digests outside the account's code", () => {

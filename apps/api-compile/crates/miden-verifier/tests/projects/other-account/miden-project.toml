@@ -1,0 +1,12 @@
+[package]
+name = "other-account"
+version = "0.1.0"
+
+[lib]
+kind = "account-component"
+namespace = "other_account"
+path = "other_account.masm"
+
+[dependencies]
+miden-core = "*"
+miden-protocol = "*"

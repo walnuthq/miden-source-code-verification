@@ -35,7 +35,10 @@ import { createFsMaspStore, type MaspStore } from "./storage/masp-store.ts";
  *         - type: object
  *     ProcedureSignature:
  *       type: [object, "null"]
- *       description: Type signature of an exported procedure (null when unavailable).
+ *       description: >
+ *         Type signature of an exported procedure, null when its source
+ *         declares none (`pub proc receive`). It doesn't tell an account
+ *         procedure: the export's `attributes` do.
  *       properties:
  *         abi:
  *           description: >
@@ -93,7 +96,10 @@ import { createFsMaspStore, type MaspStore } from "./storage/masp-store.ts";
  *                   description: >
  *                     The procedure's attributes, each keyed on its form:
  *                     `{ "Marker": "account_procedure" }`, or a `List` or
- *                     `KeyValue` for a parameterized one.
+ *                     `KeyValue` for a parameterized one. An account has the
+ *                     procedures marked `account_procedure` or `auth_script`;
+ *                     `note_script` and `transaction_script` mark a script's
+ *                     entry procedure.
  *                   items:
  *                     type: object
  *         Constant:

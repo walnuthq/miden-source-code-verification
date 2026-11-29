@@ -1,0 +1,31 @@
+use miden::core::sys
+
+#! An account procedure that declares no signature.
+#!
+#! Inputs:  [value, pad(15)]
+#! Outputs: [value + 1, pad(15)]
+@account_procedure
+pub proc add_one
+    push.1 add
+    exec.sys::truncate_stack
+end
+
+#! An account procedure that declares one.
+@account_procedure
+pub proc add_two(value: felt) -> felt
+    push.2 add
+    exec.sys::truncate_stack
+end
+
+#! Exported, but no account procedure: an account built from this component
+#! doesn't have it.
+pub proc add_three(value: felt) -> felt
+    push.3 add
+    exec.sys::truncate_stack
+end
+
+#! The same, with no signature.
+pub proc add_four
+    push.4 add
+    exec.sys::truncate_stack
+end

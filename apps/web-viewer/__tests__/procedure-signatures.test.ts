@@ -160,4 +160,32 @@ describe("packageProcedures", () => {
     });
     expect(signatures(procedures)).toEqual(["pub proc get_count() -> felt"]);
   });
+
+  it("writes a procedure the source declares without a signature as declared", () => {
+    const unsigned = (name: string, digest: Word, marker?: string) => ({
+      Procedure: {
+        path: masmPath(name),
+        digest,
+        signature: null,
+        attributes: { attrs: marker ? [{ Marker: marker }] : [] },
+      },
+    });
+    const procedures = packageProcedures({
+      manifest: {
+        exports: [
+          unsigned("receive", "0x01", "account_procedure"),
+          unsigned("authenticate", "0x02", "auth_script"),
+          // Exported, but no account has it.
+          unsigned("helper", "0x03"),
+        ],
+        dependencies: [],
+      },
+      readOnly: { [masmPath("receive")]: false, [masmPath("authenticate")]: null },
+      parameters: {},
+    });
+    expect(procedures).toEqual([
+      { name: "receive", signature: "pub proc receive", digest: "0x01", readOnly: false },
+      { name: "authenticate", signature: "pub proc authenticate", digest: "0x02", readOnly: null },
+    ]);
+  });
 });

@@ -1,7 +1,6 @@
 use anyhow::{Result, anyhow};
 use base64::prelude::*;
 use clap::Parser;
-use miden_assembly_syntax::ast::types::CallConv;
 use miden_client::{
     ClientError,
     account::{Account, AccountId},
@@ -11,7 +10,7 @@ use miden_client::{
     note::{Note, NoteFile, NoteId, NoteScript},
     rpc::{Endpoint, GrpcClient},
     utils::Deserializable,
-    vm::{Package, PackageExport},
+    vm::{Package, PackageExport, ProcedureExport},
 };
 use miden_client_sqlite_store::ClientBuilderSqliteExt;
 // use miden_standards::account::access::{Authority, Ownable2Step, RoleBasedAccessControl};
@@ -133,6 +132,34 @@ fn parse_resource_id(resource_id: &str) -> Result<Resource> {
     )
 }
 
+/// The attributes that make an exported procedure part of an account's code:
+/// the protocol's rule (`AccountComponentCode::exports`).
+const ACCOUNT_PROCEDURE_ATTRIBUTES: &[&str] = &["account_procedure", "auth_script"];
+
+/// The attribute that marks a note script's entry procedure
+/// (`NoteScript::from_package`).
+const NOTE_SCRIPT_ATTRIBUTES: &[&str] = &["note_script"];
+
+/// The procedures `package` exports with one of `attributes`. The attribute
+/// decides, not the signature: a procedure the source declares without one
+/// (`pub proc receive`) is exported with none, and is as much part of the
+/// account's code or a note's entry as one that declares its types.
+fn marked_procedures<'a>(package: &'a Package, attributes: &[&str]) -> Vec<&'a ProcedureExport> {
+    package
+        .manifest
+        .exports()
+        .filter_map(|export| match export {
+            PackageExport::Procedure(procedure) => Some(procedure),
+            _ => None,
+        })
+        .filter(|procedure| {
+            attributes
+                .iter()
+                .any(|attribute| procedure.attributes.has(attribute))
+        })
+        .collect()
+}
+
 fn verify_account_component(account: Account, package: Package) -> Result<Value> {
     // Classified by the list `miden-import` names standard components from
     // (see `standard_components`), so an account the web-viewer shows as made
@@ -153,25 +180,9 @@ fn verify_account_component(account: Account, package: Package) -> Result<Value>
         if package.manifest.num_exports() == 0 {
             rejected!("Package has no exports");
         }
-        // Only the procedures exported with the ComponentModel calling
-        // convention (`CallConv::ComponentModel`) are installed as account
-        // procedures — the same rule `verify_note_script` applies to pick out a
-        // note's entrypoint. Anything else a package exports is not part of the
-        // account's code, so matching against it could never verify.
-        let procedures: Vec<_> = package
-            .manifest
-            .exports()
-            .filter_map(|export| match export {
-                PackageExport::Procedure(procedure) => Some(procedure),
-                _ => None,
-            })
-            .filter(|procedure| {
-                procedure
-                    .signature
-                    .as_ref()
-                    .is_some_and(|signature| signature.abi == CallConv::ComponentModel)
-            })
-            .collect();
+        // Anything else a package exports is not part of the account's code,
+        // so matching against it could never verify.
+        let procedures = marked_procedures(&package, ACCOUNT_PROCEDURE_ATTRIBUTES);
         // `all` holds vacuously on an empty iterator, so a package that
         // exports no account procedures at all — a transaction script, say
         // — would otherwise report as verified against any account.
@@ -192,26 +203,16 @@ fn verify_note_script(note_script: &NoteScript, package: Package) -> Result<Valu
     let script = if let Some(standard_note) = StandardNote::from_script(note_script) {
         standard_note.name().to_string()
     } else {
-        // The note script's entrypoint is the procedure exported with the
-        // ComponentModel calling convention (`CallConv::ComponentModel`).
-        let entrypoint = package
-            .manifest
-            .exports()
-            .filter_map(|export| match export {
-                PackageExport::Procedure(procedure) => Some(procedure),
-                _ => None,
-            })
-            .find(|procedure| {
-                procedure
-                    .signature
-                    .as_ref()
-                    .is_some_and(|signature| signature.abi == CallConv::ComponentModel)
-            });
-        match entrypoint {
-            Some(procedure) if procedure.digest == note_script.root().into() => {
-                format!("Custom({})", package.dependency_commitment())
-            }
-            _ => String::new(),
+        // A package's note scripts are its procedures marked `@note_script`:
+        // one in a note project, several in a library of notes.
+        let root = note_script.root().into();
+        let verified = marked_procedures(&package, NOTE_SCRIPT_ATTRIBUTES)
+            .iter()
+            .any(|procedure| procedure.digest == root);
+        if verified {
+            format!("Custom({})", package.dependency_commitment())
+        } else {
+            String::new()
         }
     };
     let code = note_script.root().to_hex();
@@ -385,4 +386,107 @@ async fn run() -> Result<()> {
 
     println!("{}", output);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use miden_assembly::{
+        Assembler, ProjectTargetSelector,
+        debuginfo::{DefaultSourceManager, SourceManager},
+    };
+    use miden_core_lib::CoreLibrary;
+    use miden_package_registry::{InMemoryPackageRegistry, PackageCache};
+    use miden_protocol::account::component::AccountComponentMetadata;
+    use miden_protocol::account::{AccountBuilder, AccountComponent, AccountComponentCode};
+    use miden_protocol::{ProtocolLib, transaction::TransactionKernel};
+    use miden_standards::StandardsLib;
+    use miden_standards::account::auth::NoAuth;
+
+    use super::*;
+
+    /// The dev package of the project `name` in `tests/projects`.
+    fn package(name: &str) -> Package {
+        let mut registry = InMemoryPackageRegistry::default();
+        for package in [
+            CoreLibrary::default().package(),
+            ProtocolLib::default().package(),
+            TransactionKernel::package(),
+            StandardsLib::default().package(),
+        ] {
+            registry.cache_package(package).unwrap();
+        }
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/projects")
+            .join(name)
+            .join("miden-project.toml");
+        let source_manager: Arc<dyn SourceManager> = Arc::new(DefaultSourceManager::default());
+        let package = Assembler::new(source_manager)
+            .for_project_at_path(manifest, &mut registry)
+            .and_then(|mut assembler| assembler.assemble(ProjectTargetSelector::Library, "dev"))
+            .unwrap_or_else(|report| panic!("{report:?}"));
+        Arc::unwrap_or_clone(package)
+    }
+
+    /// An account made of `package`'s component and the standard `NoAuth`.
+    fn account(package: &Package) -> Account {
+        let component = |code: AccountComponentCode, name: &str| {
+            AccountComponent::new(code, vec![], AccountComponentMetadata::new(name)).unwrap()
+        };
+        AccountBuilder::new([7; 32])
+            .with_component(component(NoAuth::code().clone(), "no-auth"))
+            .with_component(component(package.clone().into(), "custom"))
+            .build()
+            .unwrap()
+    }
+
+    fn custom(package: &Package) -> String {
+        format!("Custom({})", package.dependency_commitment())
+    }
+
+    #[test]
+    fn account_procedures_are_the_marked_exports_whatever_their_signature() {
+        let package = package("untyped-account");
+        let paths: Vec<_> = marked_procedures(&package, ACCOUNT_PROCEDURE_ATTRIBUTES)
+            .iter()
+            .map(|procedure| procedure.path.to_string())
+            .collect();
+        assert_eq!(
+            paths,
+            ["::untyped_account::add_one", "::untyped_account::add_two"]
+        );
+    }
+
+    #[test]
+    fn an_account_verifies_against_a_component_with_unsigned_procedures() {
+        let package = package("untyped-account");
+        let output = verify_account_component(account(&package), package.clone()).unwrap();
+        assert_eq!(
+            output["components"],
+            json!(["AuthNoAuth", custom(&package)])
+        );
+    }
+
+    #[test]
+    fn an_account_does_not_verify_against_a_component_it_lacks() {
+        let account = account(&package("untyped-account"));
+        let output = verify_account_component(account, package("other-account")).unwrap();
+        assert_eq!(output["components"], json!(["AuthNoAuth"]));
+    }
+
+    #[test]
+    fn a_note_verifies_against_an_unsigned_note_script() {
+        let package = package("untyped-note");
+        let note_script = NoteScript::from_package(&package).unwrap();
+        let output = verify_note_script(&note_script, package.clone()).unwrap();
+        assert_eq!(output["script"], custom(&package));
+    }
+
+    #[test]
+    fn a_note_does_not_verify_against_another_note_script() {
+        let note_script = NoteScript::from_package(&package("untyped-note")).unwrap();
+        let output = verify_note_script(&note_script, package("other-account")).unwrap();
+        assert_eq!(output["script"], "");
+    }
 }

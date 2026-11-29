@@ -1,8 +1,10 @@
-import type {
-  ProcedureParameter,
-  ProcedureParameters,
-  ReadOnlyProcedures,
-  Type,
+import {
+  type FunctionType,
+  isInterfaceProcedure,
+  type ProcedureParameter,
+  type ProcedureParameters,
+  type ReadOnlyProcedures,
+  type Type,
 } from "miden-source-code-verification-utils/manifest";
 
 import type { PackageManifest } from "@/lib/api-registry.server";
@@ -16,12 +18,6 @@ export type PackageProcedure = {
   digest: string;
   readOnly: boolean | null;
 };
-
-// Only the procedures a package exports with the ComponentModel calling
-// convention (abi 3) are account procedures, or a note script's entrypoint; the
-// rest are toolchain internals (see the verifier's `verify_account_component`
-// and `verify_note_script`).
-const COMPONENT_MODEL_ABI = 3;
 
 // The last segment of an export's path: the procedure's name as the MASM
 // source declares it, `::counter_contract::get_count` → `get_count`.
@@ -72,12 +68,17 @@ function masmType(type: Type, fallback = "_"): string {
 // the names and types as the MASM source declares them, the results from the
 // manifest's signature, whose types the source's names pair with by index.
 // Without names (an export `parameters` leaves out), the manifest's types
-// alone.
+// alone. A procedure the source declares without a signature has none in the
+// manifest either, and is written as declared: `pub proc receive`.
 function masmSignature(
   name: string,
-  { params, results }: { params: Type[]; results: Type[] },
+  signature: Pick<FunctionType, "params" | "results"> | null,
   parameters: ProcedureParameter[] | undefined,
 ): string {
+  if (!signature) {
+    return `pub proc ${name}`;
+  }
+  const { params, results } = signature;
   const args = params
     .map((type, index) => {
       const parameter = parameters?.[index];
@@ -88,10 +89,11 @@ function masmSignature(
   return `pub proc ${name}(${args})${returned}`;
 }
 
-// The package's account procedures (or a note's entrypoint), in the manifest's
-// order, each signature written from the parameter names the package's MASM
-// source gives (`parameters`) and the manifest's types. `readOnly` has every
-// exported procedure's path.
+// The package's account procedures (or a script's entry procedure), in the
+// manifest's order, each signature written from the parameter names the
+// package's MASM source gives (`parameters`) and the manifest's types. The
+// rest of its exports are helpers no account has (`isInterfaceProcedure`).
+// `readOnly` has every exported procedure's path.
 export function packageProcedures({
   manifest,
   readOnly,
@@ -102,11 +104,10 @@ export function packageProcedures({
   parameters: ProcedureParameters;
 }): PackageProcedure[] {
   return manifest.exports.flatMap(({ Procedure }) => {
-    const signature = Procedure?.signature;
-    if (!Procedure || signature?.abi !== COMPONENT_MODEL_ABI) {
+    if (!Procedure || !isInterfaceProcedure(Procedure)) {
       return [];
     }
-    const { path, digest } = Procedure;
+    const { path, digest, signature } = Procedure;
     const name = lastSegment(path);
     return [
       {

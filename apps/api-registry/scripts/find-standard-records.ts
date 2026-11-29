@@ -26,12 +26,8 @@ import {
   standardComponentProcedures,
   standardNotes,
 } from "miden-source-code-verification-test-utils";
-import type { Manifest } from "miden-source-code-verification-utils/manifest";
+import { isAccountProcedure, type Manifest } from "miden-source-code-verification-utils/manifest";
 import pg from "pg";
-
-// Only the procedures exported with the ComponentModel calling convention are
-// installed as account procedures (the verifier's `verify_account_component`).
-const ACCOUNT_PROCEDURE_ABI = 3;
 
 // Each standard procedure root, with the components that hold it.
 const componentsOf = new Map<string, string[]>();
@@ -46,7 +42,9 @@ const standardNoteOf = new Map(
 
 const accountProcedures = (manifest: Manifest) =>
   manifest.exports.flatMap((exported) =>
-    "Procedure" in exported && exported.Procedure.signature?.abi === ACCOUNT_PROCEDURE_ABI
+    // Only these are installed in an account (the verifier's
+    // `verify_account_component`).
+    "Procedure" in exported && isAccountProcedure(exported.Procedure)
       ? [exported.Procedure.digest.toLowerCase()]
       : [],
   );

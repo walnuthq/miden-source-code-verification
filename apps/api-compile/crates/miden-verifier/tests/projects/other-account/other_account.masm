@@ -1,0 +1,8 @@
+use miden::core::sys
+
+#! An account procedure the untyped account doesn't have.
+@account_procedure
+pub proc add_five
+    push.5 add
+    exec.sys::truncate_stack
+end
