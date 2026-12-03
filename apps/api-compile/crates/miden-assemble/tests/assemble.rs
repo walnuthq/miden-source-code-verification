@@ -44,6 +44,13 @@ impl Copy {
         self.dir.join("projects")
     }
 
+    /// Writes `contents` to `file`, relative to the project directory.
+    fn write(&self, file: &str, contents: &str) {
+        let path = self.root().join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, contents).unwrap();
+    }
+
     /// Replaces `from` with `to` in `file`, relative to the project
     /// directory.
     fn edit(&self, file: &str, from: &str, to: &str) {
@@ -54,7 +61,9 @@ impl Copy {
     }
 
     /// Assembles `entrypoint`, returning the tool's output and the package it
-    /// wrote, if any.
+    /// wrote, if any. The tool runs from the copy's directory, above the
+    /// project root, so a source read by its name in the project would not be
+    /// found.
     fn assemble(&self, entrypoint: &str) -> (Value, Option<Vec<u8>>) {
         let out = self.dir.join(format!("{entrypoint}.masp"));
         let _ = std::fs::remove_file(&out);
@@ -62,6 +71,7 @@ impl Copy {
             .arg(self.root())
             .arg(entrypoint)
             .arg(&out)
+            .current_dir(&self.dir)
             .output()
             .unwrap();
         assert!(
@@ -151,11 +161,12 @@ fn the_package_does_not_depend_on_the_directory() {
     }
 }
 
-/// Checks that the note's debug info names its own source by its path in the
-/// project, and nothing under the project root by its full path.
-fn assert_note_sources_named_in_the_project(copy: &Copy) {
-    let root = copy.root();
-    let (_, package) = copy.assemble("increment-note");
+/// Assembles `entrypoint` and checks that its debug info names `source` by
+/// its path in the project, and nothing under the project root by its full
+/// path.
+fn assert_source_named_in_the_project(copy: &Copy, entrypoint: &str, source: &str) {
+    let (output, package) = copy.assemble(entrypoint);
+    assert_eq!(output["built"], true, "{output}");
     let package = Package::read_from_bytes(&package.unwrap()).unwrap();
     let debug_info = package.debug_info().unwrap().unwrap();
     let paths = debug_info
@@ -163,10 +174,8 @@ fn assert_note_sources_named_in_the_project(copy: &Copy) {
         .iter()
         .map(|file| debug_info.get_string(file.path_idx).unwrap().to_string())
         .collect::<Vec<_>>();
-    assert!(
-        paths.contains(&"increment-note/increment_note.masm".to_string()),
-        "{paths:?}"
-    );
+    assert!(paths.contains(&source.to_string()), "{paths:?}");
+    let root = copy.root();
     let root = root.to_string_lossy();
     assert!(
         debug_info
@@ -179,7 +188,11 @@ fn assert_note_sources_named_in_the_project(copy: &Copy) {
 
 #[test]
 fn the_debug_info_names_sources_by_their_path_in_the_project() {
-    assert_note_sources_named_in_the_project(&Copy::new());
+    assert_source_named_in_the_project(
+        &Copy::new(),
+        "increment-note",
+        "increment-note/increment_note.masm",
+    );
 }
 
 #[test]
@@ -192,7 +205,49 @@ fn a_project_that_trims_paths_keeps_the_names() {
         "[dependencies]",
         "[profile.dev]\ntrim-paths = true\n\n[dependencies]",
     );
-    assert_note_sources_named_in_the_project(&copy);
+    assert_source_named_in_the_project(
+        &copy,
+        "increment-note",
+        "increment-note/increment_note.masm",
+    );
+}
+
+#[test]
+fn a_module_file_is_named_by_its_path_in_the_project() {
+    let copy = Copy::new();
+    copy.write(
+        "modules/miden-project.toml",
+        "[package]\nname = \"modules\"\nversion = \"0.1.0\"\n\n\
+         [lib]\nnamespace = \"modules\"\npath = \"modules.masm\"\n",
+    );
+    copy.write(
+        "modules/modules.masm",
+        "pub mod helpers\n\npub proc entry\n    exec.helpers::one\nend\n",
+    );
+    copy.write(
+        "modules/helpers/mod.masm",
+        "pub proc one\n    push.1 drop\nend\n",
+    );
+
+    assert_source_named_in_the_project(&copy, "modules", "modules/helpers/mod.masm");
+
+    // An error in the module file is reported with its span in that file.
+    copy.edit("modules/helpers/mod.masm", "drop", "dorp");
+    let (output, package) = copy.assemble("modules");
+    assert_eq!(output["built"], false, "{output}");
+    assert!(package.is_none());
+    let diagnostic = &output["diagnostics"][0];
+    assert_eq!(diagnostic["file"], "modules/helpers/mod.masm", "{output}");
+    assert_eq!(diagnostic["line"], 2, "{output}");
+    let rendered = output["rendered"].as_str().unwrap();
+    assert!(
+        rendered.contains("[modules/helpers/mod.masm:2:12]") && rendered.contains("push.1 dorp"),
+        "{rendered}"
+    );
+    assert!(
+        !rendered.contains(copy.root().to_string_lossy().as_ref()),
+        "{rendered}"
+    );
 }
 
 #[test]

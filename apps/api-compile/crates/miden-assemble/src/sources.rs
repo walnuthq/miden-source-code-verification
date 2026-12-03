@@ -9,8 +9,9 @@
 //! to its path relative to the root as it is loaded, so the debug info names
 //! `counter-contract/counter_contract.masm`, the key the project's files are
 //! stored under. Files outside the root, such as the libraries compiled into
-//! the tool, keep their names. The tool runs with the project root as its
-//! working directory, so a relative name still reads the file it names.
+//! the tool, keep their names. Nothing reads a file again by its new name:
+//! the assembler parses each file from the content loaded here, so the tool
+//! runs from any working directory.
 //!
 //! Since 0.36.6, `miden-assembly` trims absolute paths from the debug info
 //! itself, but only under a profile with `trim-paths` on: the release
@@ -121,5 +122,34 @@ impl SourceManager for ProjectSourceManager {
 
     fn source_slice(&self, span: SourceSpan) -> Result<&str, SourceManagerError> {
         self.inner.source_slice(span)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use miden_assembly::debuginfo::SourceManagerExt;
+
+    #[test]
+    fn a_file_asked_for_by_its_absolute_path_is_the_one_renamed_on_load() {
+        let dir = std::env::temp_dir().join(format!(
+            "miden-assemble-sources-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("counter")).unwrap();
+        let root = dir.canonicalize().unwrap();
+        let path = root.join("counter/counter.masm");
+        std::fs::write(&path, "pub proc one\n    push.1 drop\nend\n").unwrap();
+
+        let manager = ProjectSourceManager::new(&root);
+        let file = manager.load_file(&path).unwrap();
+        assert_eq!(file.uri().as_str(), "counter/counter.masm");
+        // The assembler looks a file up by the absolute path it loads it
+        // from, and takes the one found instead of loading it again.
+        let absolute = Uri::from(path.as_path());
+        assert_eq!(manager.find(&absolute), Some(file.id()));
+        assert_eq!(manager.find(file.uri()), Some(file.id()));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
