@@ -4,10 +4,8 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-# Pinned to the versions `miden-client` resolves, so the components are the
-# ones the other tools link.
-miden-protocol = "=0.19.0"
-miden-standards = "=0.19.0"
+miden-protocol.workspace = true
+miden-standards.workspace = true
 
 [dev-dependencies]
-toml = "=1.2.3"
+toml.workspace = true

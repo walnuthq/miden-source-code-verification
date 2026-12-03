@@ -11,6 +11,15 @@
 //! stored under. Files outside the root, such as the libraries compiled into
 //! the tool, keep their names. The tool runs with the project root as its
 //! working directory, so a relative name still reads the file it names.
+//!
+//! `miden-assembly` 0.36.6 trims absolute paths from the debug info itself,
+//! but only under a profile with `trim-paths` on: the release profile, or one
+//! the project's manifest turns it on in. The dev profile every build uses
+//! leaves it off, and a project can't be asked to opt in. When it does, the
+//! assembler trims relative to the entrypoint's directory, which would name
+//! the file above `counter_contract.masm` when `counter-contract` is the
+//! entrypoint, not its key in the project. The names this source manager
+//! gives are kept either way.
 
 use miden_assembly::debuginfo::{
     DefaultSourceManager, FileLineCol, Location, Selection, SourceContent, SourceFile, SourceId,

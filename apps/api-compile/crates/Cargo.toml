@@ -11,3 +11,26 @@ members = [
     "miden-verifier",
     "standard-components",
 ]
+
+# The Miden pins, which a member takes with `workspace = true`. They are exact,
+# and the VM crates sit at the version `miden-client` resolves, so every tool
+# reads and builds packages against the same libraries. A bump changes them
+# here, together.
+[workspace.dependencies]
+# The client and its protocol.
+miden-client = { version = "=0.19.0", features = ["tonic"] }
+miden-client-sqlite-store = "=0.19.0"
+miden-protocol = "=0.19.0"
+miden-standards = "=0.19.0"
+# The VM.
+miden-assembly = "=0.36.6"
+miden-assembly-syntax = "=0.36.6"
+miden-core = "=0.36.6"
+miden-core-lib = "=0.36.6"
+miden-mast-package = "=0.36.6"
+miden-package-registry = "=0.36.6"
+miden-project = "=0.36.6"
+miden-serde-utils = "=0.36.6"
+# For reading project manifests as `miden-project` does: the version it
+# resolves, already in the lockfile through it.
+toml = "=1.2.3"

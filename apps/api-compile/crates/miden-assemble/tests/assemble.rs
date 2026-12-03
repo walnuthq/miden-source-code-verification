@@ -151,11 +151,10 @@ fn the_package_does_not_depend_on_the_directory() {
     }
 }
 
-#[test]
-fn the_debug_info_names_sources_by_their_path_in_the_project() {
-    let copy = Copy::new();
+/// Checks that the note's debug info names its own source by its path in the
+/// project, and nothing under the project root by its full path.
+fn assert_note_sources_named_in_the_project(copy: &Copy) {
     let root = copy.root();
-    // The note's own source, and none under the project root by its full path.
     let (_, package) = copy.assemble("increment-note");
     let package = Package::read_from_bytes(&package.unwrap()).unwrap();
     let debug_info = package.debug_info().unwrap().unwrap();
@@ -176,6 +175,24 @@ fn the_debug_info_names_sources_by_their_path_in_the_project() {
             .all(|string| !string.contains(root.as_ref())),
         "{paths:?}"
     );
+}
+
+#[test]
+fn the_debug_info_names_sources_by_their_path_in_the_project() {
+    assert_note_sources_named_in_the_project(&Copy::new());
+}
+
+#[test]
+fn a_project_that_trims_paths_keeps_the_names() {
+    // The assembler would trim relative to the entrypoint's directory, naming
+    // the source `increment_note.masm` (see `sources`).
+    let copy = Copy::new();
+    copy.edit(
+        "increment-note/miden-project.toml",
+        "[dependencies]",
+        "[profile.dev]\ntrim-paths = true\n\n[dependencies]",
+    );
+    assert_note_sources_named_in_the_project(&copy);
 }
 
 #[test]
