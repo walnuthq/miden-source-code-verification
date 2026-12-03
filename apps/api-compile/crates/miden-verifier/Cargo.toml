@@ -18,7 +18,7 @@ rand = { version = "0.10" }
 [dev-dependencies]
 # For the tests in `main.rs`, which assemble the projects in `tests/projects`
 # as `miden-assemble` does and build accounts from them. Already in the
-# lockfile, at these versions.
+# lockfile.
 miden-assembly.workspace = true
 miden-core-lib.workspace = true
 miden-package-registry.workspace = true

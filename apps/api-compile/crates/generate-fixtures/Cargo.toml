@@ -29,5 +29,5 @@ miden-protocol.workspace = true
 miden-standards.workspace = true
 standard-components = { path = "../standard-components" }
 # For `standard-fixtures`, which reads the mirrored components workspace.
-# Already in the lockfile through `miden-project`, at this version.
+# Already in the lockfile through `miden-project`.
 toml.workspace = true

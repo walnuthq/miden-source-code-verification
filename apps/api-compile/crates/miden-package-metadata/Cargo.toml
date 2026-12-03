@@ -15,7 +15,7 @@ miden-mast-package.workspace = true
 # For `read_only.rs`: the MAST node types, and the libraries a package calls
 # into. A call whose digest isn't in them doesn't resolve, which makes its
 # caller `null` (can't be told), never a wrong `true` or `false`. Already in
-# the workspace's lockfile through `miden-client`, at these versions.
+# the workspace's lockfile through `miden-client`.
 miden-core.workspace = true
 miden-core-lib.workspace = true
 miden-protocol.workspace = true
@@ -28,6 +28,6 @@ serde_json = { version = "1.0", features = ["preserve_order"] }
 
 [dev-dependencies]
 # For `tests/masm_packages.rs`, which assembles `miden-assemble`'s test
-# projects as that tool does. Already in the lockfile, at these versions.
+# projects as that tool does. Already in the lockfile.
 miden-assembly.workspace = true
 miden-package-registry.workspace = true
