@@ -175,8 +175,8 @@ import { createFsMaspStore, type MaspStore } from "./storage/masp-store.ts";
  *           type: [string, "null"]
  *           description: >
  *             The versions the assembler that built the package was built
- *             with, when known (`miden-assembly 0.36.5, miden-protocol
- *             0.18.0`).
+ *             with, when known (`miden-assembly 0.36.6, miden-protocol
+ *             0.19.0`).
  *         readOnly:
  *           type: object
  *           description: >

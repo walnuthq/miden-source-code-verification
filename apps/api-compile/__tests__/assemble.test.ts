@@ -54,7 +54,7 @@ describe("POST /compile a MASM project", () => {
     });
     expect(res.body.masp).toEqual(expect.any(String));
     expect(res.body.commitment).toMatch(/^0x[0-9a-f]{64}$/);
-    expect(res.body.builtWith).toMatch(/^miden-assembly 0\.36\.\d+, miden-protocol 0\.18\.\d+$/);
+    expect(res.body.builtWith).toMatch(/^miden-assembly 0\.36\.\d+, miden-protocol 0\.19\.\d+$/);
     // The project as sent: there is no lockfile to add.
     expect(res.body.files).toEqual(files);
     for (const key of cargoOnlyKeys) {

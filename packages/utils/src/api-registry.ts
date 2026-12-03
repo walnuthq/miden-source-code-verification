@@ -27,7 +27,7 @@ export type Package = {
   // the root). Null for packages recorded before it was stored.
   entrypoint: string | null;
   // The versions the assembler that built it was built with, when known
-  // (`miden-assembly 0.36.5, miden-protocol 0.18.0`).
+  // (`miden-assembly 0.36.6, miden-protocol 0.19.0`).
   builtWith: string | null;
   // Whether each exported procedure is read-only, by export path.
   readOnly: ReadOnlyProcedures;

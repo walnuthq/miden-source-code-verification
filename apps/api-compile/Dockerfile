@@ -21,7 +21,7 @@ ENV RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \
     PATH=/usr/local/cargo/bin:$PATH
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-  | sh -s -- -y --no-modify-path --profile minimal --default-toolchain nightly-2026-09-01
+  | sh -s -- -y --no-modify-path --profile minimal --default-toolchain nightly-2026-11-06
 # The components the crates' rust-toolchain.toml lists, installed up front so
 # the builds below don't modify the toolchain.
 RUN rustup component add rustfmt rust-src clippy rust-analyzer

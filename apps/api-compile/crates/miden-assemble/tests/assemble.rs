@@ -114,7 +114,7 @@ fn builds_every_project() {
             "{built_with}"
         );
         assert!(
-            built_with.contains(", miden-protocol 0.18."),
+            built_with.contains(", miden-protocol 0.19."),
             "{built_with}"
         );
         let package = Package::read_from_bytes(&package.unwrap()).unwrap();
