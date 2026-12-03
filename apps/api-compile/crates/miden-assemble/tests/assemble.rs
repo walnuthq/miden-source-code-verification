@@ -161,11 +161,12 @@ fn the_package_does_not_depend_on_the_directory() {
     }
 }
 
-/// Checks that the note's debug info names its own source by its path in the
-/// project, and nothing under the project root by its full path.
-fn assert_note_sources_named_in_the_project(copy: &Copy) {
-    let root = copy.root();
-    let (_, package) = copy.assemble("increment-note");
+/// Assembles `entrypoint` and checks that its debug info names `source` by
+/// its path in the project, and nothing under the project root by its full
+/// path.
+fn assert_source_named_in_the_project(copy: &Copy, entrypoint: &str, source: &str) {
+    let (output, package) = copy.assemble(entrypoint);
+    assert_eq!(output["built"], true, "{output}");
     let package = Package::read_from_bytes(&package.unwrap()).unwrap();
     let debug_info = package.debug_info().unwrap().unwrap();
     let paths = debug_info
@@ -173,10 +174,8 @@ fn assert_note_sources_named_in_the_project(copy: &Copy) {
         .iter()
         .map(|file| debug_info.get_string(file.path_idx).unwrap().to_string())
         .collect::<Vec<_>>();
-    assert!(
-        paths.contains(&"increment-note/increment_note.masm".to_string()),
-        "{paths:?}"
-    );
+    assert!(paths.contains(&source.to_string()), "{paths:?}");
+    let root = copy.root();
     let root = root.to_string_lossy();
     assert!(
         debug_info
@@ -189,7 +188,11 @@ fn assert_note_sources_named_in_the_project(copy: &Copy) {
 
 #[test]
 fn the_debug_info_names_sources_by_their_path_in_the_project() {
-    assert_note_sources_named_in_the_project(&Copy::new());
+    assert_source_named_in_the_project(
+        &Copy::new(),
+        "increment-note",
+        "increment-note/increment_note.masm",
+    );
 }
 
 #[test]
@@ -202,7 +205,11 @@ fn a_project_that_trims_paths_keeps_the_names() {
         "[dependencies]",
         "[profile.dev]\ntrim-paths = true\n\n[dependencies]",
     );
-    assert_note_sources_named_in_the_project(&copy);
+    assert_source_named_in_the_project(
+        &copy,
+        "increment-note",
+        "increment-note/increment_note.masm",
+    );
 }
 
 #[test]
@@ -222,19 +229,7 @@ fn a_module_file_is_named_by_its_path_in_the_project() {
         "pub proc one\n    push.1 drop\nend\n",
     );
 
-    let (output, package) = copy.assemble("modules");
-    assert_eq!(output["built"], true, "{output}");
-    let package = Package::read_from_bytes(&package.unwrap()).unwrap();
-    let debug_info = package.debug_info().unwrap().unwrap();
-    let paths = debug_info
-        .files()
-        .iter()
-        .map(|file| debug_info.get_string(file.path_idx).unwrap().to_string())
-        .collect::<Vec<_>>();
-    assert!(
-        paths.contains(&"modules/helpers/mod.masm".to_string()),
-        "{paths:?}"
-    );
+    assert_source_named_in_the_project(&copy, "modules", "modules/helpers/mod.masm");
 
     // An error in the module file is reported with its span in that file.
     copy.edit("modules/helpers/mod.masm", "drop", "dorp");
@@ -247,6 +242,10 @@ fn a_module_file_is_named_by_its_path_in_the_project() {
     let rendered = output["rendered"].as_str().unwrap();
     assert!(
         rendered.contains("[modules/helpers/mod.masm:2:12]") && rendered.contains("push.1 dorp"),
+        "{rendered}"
+    );
+    assert!(
+        !rendered.contains(copy.root().to_string_lossy().as_ref()),
         "{rendered}"
     );
 }

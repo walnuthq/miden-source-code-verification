@@ -145,8 +145,8 @@ mod tests {
         let manager = ProjectSourceManager::new(&root);
         let file = manager.load_file(&path).unwrap();
         assert_eq!(file.uri().as_str(), "counter/counter.masm");
-        // The assembler looks a file up by the path it loads it from, which
-        // is absolute, before reading it again.
+        // The assembler looks a file up by the absolute path it loads it
+        // from, and takes the one found instead of loading it again.
         let absolute = Uri::from(path.as_path());
         assert_eq!(manager.find(&absolute), Some(file.id()));
         assert_eq!(manager.find(file.uri()), Some(file.id()));
