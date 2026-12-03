@@ -1,26 +1,29 @@
 # A withdraw request note: the bank that consumes it pays the asset its
-# storage names back to the note's sender, the depositor, in a P2ID note. It
-# calls the bank's `withdraw`, so it depends on the bank-account script, and
-# it can only be consumed by an account built with that component.
+# storage names back to the note's sender, the depositor, in a P2ID note of
+# the type its storage names. It calls the bank's `withdraw`, so
+# it depends on the bank-account script, and it can only be consumed by an
+# account built with that component.
 
 use bank_account
 use miden::protocol::active_note
 use miden::standards::assets::fungible_asset
 
-const ERR_WRONG_NUMBER_OF_STORAGE_ITEMS = "a withdraw request expects exactly 3 note storage items"
+const ERR_WRONG_NUMBER_OF_STORAGE_ITEMS = "a withdraw request expects exactly 4 note storage items"
 
 # NOTE STORAGE
 # =================================================================================================
 
 # The note's storage, written when the note is created: the asset's faucet id,
-# its prefix then its suffix, then the amount. The script copies it to memory
-# from STORAGE_PTR on.
-const NUM_STORAGE_ITEMS = 3
+# its prefix then its suffix, the amount, then the type of the note the bank
+# pays in, the protocol's: private (0) or public (1). The script copies it to
+# memory from STORAGE_PTR on.
+const NUM_STORAGE_ITEMS = 4
 
 const STORAGE_PTR = 0
 const FAUCET_ID_PREFIX_PTR = STORAGE_PTR
 const FAUCET_ID_SUFFIX_PTR = STORAGE_PTR + 1
 const AMOUNT_PTR = STORAGE_PTR + 2
+const NOTE_TYPE_PTR = STORAGE_PTR + 3
 
 # SCRIPT
 # =================================================================================================
@@ -31,7 +34,7 @@ const AMOUNT_PTR = STORAGE_PTR + 2
 #! Outputs: []
 #!
 #! Panics if:
-#! - the note's storage doesn't hold exactly 3 items.
+#! - the note's storage doesn't hold exactly 4 items.
 #! - the bank refuses the withdrawal (see `bank_account::withdraw`).
 @note_script
 pub proc main()
@@ -41,15 +44,22 @@ pub proc main()
     eq.NUM_STORAGE_ITEMS assert.err=ERR_WRONG_NUMBER_OF_STORAGE_ITEMS
     # => []
 
+    # the bank's `withdraw` refuses a note type other than private or public
+    mem_load.NOTE_TYPE_PTR
+    # => [note_type]
+
     mem_load.AMOUNT_PTR mem_load.FAUCET_ID_PREFIX_PTR mem_load.FAUCET_ID_SUFFIX_PTR
-    # => [faucet_id_suffix, faucet_id_prefix, amount]
+    # => [faucet_id_suffix, faucet_id_prefix, amount, note_type]
 
     exec.fungible_asset::create
-    # => [ASSET_ID, ASSET_VALUE, pad(16)]
+    # => [ASSET_ID, ASSET_VALUE, note_type]
 
+    # `withdraw` takes 16 elements, its arguments and 7 of the 16 zeros the
+    # note script starts with as padding, and returns 16 zeros in their place:
+    # 9 more than the script started with
     call.bank_account::withdraw
-    # => [pad(16), pad(8)]
+    # => [pad(9)]
 
-    dropw dropw
-    # => [pad(16)]
+    dropw dropw drop
+    # => []
 end
