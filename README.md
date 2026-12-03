@@ -56,7 +56,7 @@ For a note or a transaction script, `miden-package-metadata` also lists the acco
 
 ### Miden toolchain
 
-api-compile targets the Miden **0.18** protocol: `miden-assemble` is built on `miden-assembly` 0.36 and `miden-protocol` 0.18, and the other helper tools on `miden-client 0.18.2` and the same VM crates. Verification compares the procedure roots a project assembles to with the on-chain code, and another assembler version can produce different roots, so code deployed with another toolchain may not verify.
+api-compile targets the Miden **0.19** protocol: `miden-assemble` is built on `miden-assembly` 0.36 and `miden-protocol` 0.19, and the other helper tools on `miden-client 0.19.0` and the same VM crates. Verification compares the procedure roots a project assembles to with the on-chain code, and another assembler version can produce different roots, so code deployed with another toolchain may not verify.
 
 To move to a new toolchain, bump the Miden crates in `apps/api-compile/crates/*/Cargo.toml`, then re-check `packages/utils/src/manifest.ts`, which documents the JSON `miden-package-metadata` prints, and the examples, which must still assemble. Bump `miden-protocol`, `miden-standards` and `miden-core-lib` in `miden-package-metadata` with the VM: `read_only.rs` classifies each `miden::protocol` procedure as read-only or state-changing by name, and its tests fail until a procedure the new protocol adds is classified.
 

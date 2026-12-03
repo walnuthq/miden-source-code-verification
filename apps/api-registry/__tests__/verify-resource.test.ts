@@ -49,7 +49,7 @@ const built = (): Omit<VerifyResponse, "root"> => ({
   callsForeign: {},
   files,
   diagnostics: [],
-  builtWith: "miden-assembly 0.36.5",
+  builtWith: "miden-assembly 0.36.6",
 });
 
 describe("verifyResource", () => {
@@ -109,7 +109,7 @@ describe("verifyResource", () => {
     });
     expect(await getPackage(COMMITMENT)).toMatchObject({
       entrypoint: ".",
-      builtWith: "miden-assembly 0.36.5",
+      builtWith: "miden-assembly 0.36.6",
     });
     expect(Buffer.from((await maspStore.get(COMMITMENT)) ?? []).toString()).toBe("release");
   });
@@ -482,7 +482,7 @@ describe("verifyResource", () => {
         type: "account-component",
         files: masmFiles,
         entrypoint: ".",
-        builtWith: "miden-assembly 0.36.5, miden-protocol 0.18.0",
+        builtWith: "miden-assembly 0.36.6, miden-protocol 0.19.0",
         parameters: answer.parameters,
         readOnly: answer.readOnly,
       });

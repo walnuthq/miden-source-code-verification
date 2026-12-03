@@ -60,7 +60,7 @@ export type AssemblyReport = {
   // built, at least one error when it didn't.
   diagnostics: BuildDiagnostic[];
   // The versions the assembler was built with, as one string:
-  // `miden-assembly 0.36.4, miden-protocol 0.18.0, …`.
+  // `miden-assembly 0.36.6, miden-protocol 0.19.0, …`.
   builtWith: string;
 };
 

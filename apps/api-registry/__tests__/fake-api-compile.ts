@@ -31,5 +31,5 @@ export const masmVerified = (
   },
   files,
   diagnostics: [],
-  builtWith: "miden-assembly 0.36.5, miden-protocol 0.18.0",
+  builtWith: "miden-assembly 0.36.6, miden-protocol 0.19.0",
 });
