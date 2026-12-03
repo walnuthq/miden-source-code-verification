@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@tailwindcss/vite": "4.3.5",
-    "lucide-react": "1.85.0",
+    "lucide-react": "1.86.0",
     "miden-source-code-verification-ui": "workspace:*",
     "miden-source-code-verification-utils": "workspace:*",
     "react": "19.3.1",
@@ -25,9 +25,9 @@
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.3.0",
+    "@vitejs/plugin-react": "6.3.1",
     "typescript": "7.0.2",
-    "vite": "8.4.0",
+    "vite": "8.4.1",
     "vitest": "5.1.2"
   }
 }
