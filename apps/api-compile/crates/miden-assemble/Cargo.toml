@@ -8,19 +8,18 @@ anyhow = "1.0"
 clap = { version = "4.6", features = ["derive"] }
 # The assembler and the four packages a project's dependencies resolve
 # against: the core library, the protocol library, the transaction kernel and
-# the standards library. Pinned to the versions the other tools resolve, so the
-# packages it builds link the libraries they read.
-miden-assembly = "=0.36.6"
-miden-core-lib = "=0.36.6"
-miden-mast-package = "=0.36.6"
-miden-package-registry = "=0.36.6"
-miden-protocol = "=0.19.0"
-miden-standards = "=0.19.0"
+# the standards library.
+miden-assembly.workspace = true
+miden-core-lib.workspace = true
+miden-mast-package.workspace = true
+miden-package-registry.workspace = true
+miden-protocol.workspace = true
+miden-standards.workspace = true
 serde_json = { version = "1.0", features = ["preserve_order"] }
 # For `confine.rs`, which reads the project's manifests before the assembler
-# does. Already in the lockfile through `miden-project`, at this version.
-toml = "=1.2.3"
+# does. Already in the lockfile through `miden-project`.
+toml.workspace = true
 
 [dev-dependencies]
 # For `tests/assemble.rs`, which reads the packages the binary writes.
-miden-serde-utils = "=0.36.6"
+miden-serde-utils.workspace = true

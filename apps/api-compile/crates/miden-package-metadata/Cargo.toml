@@ -10,24 +10,24 @@ clap = { version = "4.6", features = ["derive"] }
 # `miden-assembly` 0.36 builds. They don't derive `serde` for the manifest, so
 # `main.rs` writes the JSON itself, and `miden-assembly-syntax` supplies the
 # types it walks.
-miden-assembly-syntax = "=0.36.6"
-miden-mast-package = "=0.36.6"
+miden-assembly-syntax.workspace = true
+miden-mast-package.workspace = true
 # For `read_only.rs`: the MAST node types, and the libraries a package calls
 # into. A call whose digest isn't in them doesn't resolve, which makes its
 # caller `null` (can't be told), never a wrong `true` or `false`. Already in
-# the workspace's lockfile through `miden-client`, at these versions.
-miden-core = "=0.36.6"
-miden-core-lib = "=0.36.6"
-miden-protocol = "=0.19.0"
+# the workspace's lockfile through `miden-client`.
+miden-core.workspace = true
+miden-core-lib.workspace = true
+miden-protocol.workspace = true
 # For `source_parameters.rs`: loads a MASM project's manifest to find its
 # library's root module. Already in the lockfile through `miden-assembly`.
-miden-project = "=0.36.6"
-miden-standards = "=0.19.0"
-miden-serde-utils = "=0.36.6"
+miden-project.workspace = true
+miden-standards.workspace = true
+miden-serde-utils.workspace = true
 serde_json = { version = "1.0", features = ["preserve_order"] }
 
 [dev-dependencies]
 # For `tests/masm_packages.rs`, which assembles `miden-assemble`'s test
-# projects as that tool does. Already in the lockfile, at these versions.
-miden-assembly = "=0.36.6"
-miden-package-registry = "=0.36.6"
+# projects as that tool does. Already in the lockfile.
+miden-assembly.workspace = true
+miden-package-registry.workspace = true
