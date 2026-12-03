@@ -19,8 +19,7 @@ const PROFILE: &str = "dev";
 
 /// One assembly of the project whose manifest is `manifest`, in the project at
 /// `root`, which must be canonical, against the core, protocol, transaction
-/// kernel and standards packages. Its sources are named relative to `root`, so
-/// the caller runs with `root` as its working directory.
+/// kernel and standards packages. Its sources are named relative to `root`.
 pub fn build(
     manifest: &Path,
     root: &Path,

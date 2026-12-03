@@ -43,28 +43,15 @@ pub struct Packages {
 
 impl Packages {
     /// Assembles both, with `<examples>` as the project root: the note's
-    /// manifest depends on `../counter-contract`. `miden-assemble` names the
-    /// sources relative to the root and reads them from the working directory,
-    /// so the process moves into the root for the build and back out after it.
+    /// manifest depends on `../counter-contract`.
     pub fn build(examples_dir: &Path) -> Result<Self> {
         let root = examples_dir
             .canonicalize()
             .context("failed to read the examples directory")?;
-        let cwd = std::env::current_dir().context("failed to read the working directory")?;
-        std::env::set_current_dir(&root)
-            .with_context(|| format!("failed to enter {}", root.display()))?;
-        let packages = Self::build_in(&root);
-        std::env::set_current_dir(&cwd)
-            .with_context(|| format!("failed to return to {}", cwd.display()))?;
-        packages
-    }
-
-    /// [`Self::build`], run from `root`.
-    fn build_in(root: &Path) -> Result<Self> {
         let build = |project: &str| -> Result<Package> {
             eprintln!("Assembling {project}…");
             let manifest = root.join(project).join("miden-project.toml");
-            let package = miden_assemble::build(&manifest, root, false)
+            let package = miden_assemble::build(&manifest, &root, false)
                 .map_err(|report| anyhow!("failed to assemble {project}:\n{report:?}"))?;
             Ok(Package::clone(&package))
         };

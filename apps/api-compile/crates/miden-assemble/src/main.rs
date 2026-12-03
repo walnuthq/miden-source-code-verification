@@ -52,14 +52,7 @@ fn main() -> Result<()> {
             args.project_root.display()
         )
     })?;
-    // Resolved before the tool moves into the project root, which a relative
-    // package path would otherwise be read against.
-    let masp_path = std::path::absolute(&args.masp_path)?;
-    // The sources are named relative to the root (see `sources`): run from
-    // there, so those names read the files they name.
-    std::env::set_current_dir(&root)
-        .with_context(|| format!("failed to enter the project root '{}'", root.display()))?;
-    let output = assemble(&root, &args.entrypoint, &masp_path)?;
+    let output = assemble(&root, &args.entrypoint, &args.masp_path)?;
     println!("{}", serde_json::to_string(&output)?);
     Ok(())
 }
