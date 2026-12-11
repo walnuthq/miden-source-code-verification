@@ -48,7 +48,7 @@
     "format": "oxfmt && oxlint --fix"
   },
   "dependencies": {
-    "@scure/base": "2.4.0",
+    "@scure/base": "2.5.1",
     "smol-toml": "1.9.1"
   },
   "devDependencies": {
