@@ -41,7 +41,7 @@
   "devDependencies": {
     "@types/cors": "2.8.19",
     "@types/express": "5.0.6",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "@types/pg": "^8.23.1",
     "drizzle-kit": "1.0.0-rc.6",
     "miden-source-code-verification-test-utils": "workspace:*",
