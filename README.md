@@ -167,7 +167,7 @@ pnpm lint         # oxlint + oxfmt check
 pnpm format       # apply oxlint fixes and oxfmt
 pnpm typecheck    # type-check every package, tests included
 pnpm build        # build every package
-pnpm check        # what CI runs: lint, typecheck, and only the suites that need no server
+pnpm check        # what the Check workflow runs: lint, typecheck, and only the suites that need no server
 ```
 
 > `pnpm test` also runs the `api-compile` and `api-registry` suites, which call the services on `localhost:8080` and `localhost:8081` and read fixtures on Miden Testnet: start the whole stack first (`docker compose up -d --build`). `pnpm check` needs nothing running.
