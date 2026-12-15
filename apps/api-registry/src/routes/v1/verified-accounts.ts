@@ -83,8 +83,10 @@ type VerifyAccountRequestBody = {
  *           entrypoint (a Rust project, no longer verified); no
  *           `miden-project.toml` there, or one that isn't valid TOML or has
  *           no `[package]` (a workspace root). Also a
- *           project the compilation service couldn't build, or an account it
- *           couldn't find on `networkId`, with its message as the error.
+ *           project the compilation service couldn't build, an account it
+ *           couldn't find on `networkId`, or a project that matches but
+ *           invokes procedures by MAST root without holding their code, with
+ *           its message as the error.
  *         content:
  *           application/json:
  *             schema:
