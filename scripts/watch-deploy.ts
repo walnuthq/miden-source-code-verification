@@ -36,6 +36,7 @@ type Service = {
 
 const SERVICES: Service[] = [
   { name: "Check", workflow: "Check" },
+  { name: "Rust", workflow: "Rust" },
   {
     name: "api-compile",
     workflow: API_COMPILE_WORKFLOW,
