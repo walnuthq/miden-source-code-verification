@@ -16,6 +16,13 @@ export default async function handleRequest(
   responseHeaders: Headers,
   routerContext: EntryContext,
 ) {
+  // The pages show sources anyone can submit: no framing by other sites, no
+  // content sniffing, and no path sent along with outbound links.
+  responseHeaders.set("Content-Security-Policy", "frame-ancestors 'none'");
+  responseHeaders.set("X-Frame-Options", "DENY");
+  responseHeaders.set("X-Content-Type-Options", "nosniff");
+  responseHeaders.set("Referrer-Policy", "strict-origin-when-cross-origin");
+
   // https://httpwg.org/specs/rfc9110.html#HEAD
   if (request.method.toUpperCase() === "HEAD") {
     return new Response(null, {

@@ -7,3 +7,12 @@
 # else (HTML, favicon) keeps Cloudflare's default `max-age=0, must-revalidate`.
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+
+# No framing by other sites, no content sniffing, and no path sent along with
+# outbound links. For the web-viewer these cover static files only: its pages
+# are rendered by the Worker, which sets the same headers (entry.server.tsx).
+/*
+  Content-Security-Policy: frame-ancestors 'none'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
