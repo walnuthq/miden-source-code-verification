@@ -4,15 +4,18 @@
 //! A failed build is an answer, as for `POST /compile` (ADR 0001): the tool
 //! exits 0 and prints `{ "built": false, "builtWith", "rendered",
 //! "diagnostics" }`. A built one prints `{ "built": true, "builtWith",
-//! "rendered", "diagnostics" }`, its warnings in `diagnostics` and rendered
-//! (empty when there are none), and writes the package.
+//! "rendered", "diagnostics", "unresolved" }`, its warnings in `diagnostics`
+//! and rendered (empty when there are none), and writes the package.
+//! `unresolved` lists the MAST roots the package invokes whose code is neither
+//! in the project nor in a built-in package.
 //! A non-zero exit is the tool's own failure: bad arguments, an unreadable
 //! directory, a package it can't write.
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
-use miden_assemble::build;
+use miden_assemble::{Build, build};
 use miden_assembly::diagnostics::Report;
+use miden_mast_package::Word;
 use serde_json::{Value, json};
 use std::path::{Component, Path, PathBuf};
 
@@ -79,8 +82,11 @@ fn assemble(root: &Path, entrypoint: &Path, masp_path: &Path) -> Result<Value> {
         let diagnostic = json!({ "severity": "error", "message": message });
         return Ok(failed(&Report::msg(message), root, vec![diagnostic]));
     }
-    let package = match build(&manifest, root, false) {
-        Ok(package) => package,
+    let Build {
+        package,
+        unresolved,
+    } = match build(&manifest, root, false) {
+        Ok(build) => build,
         Err(report) => {
             let diagnostics = diagnostics::collect(&report, root, None);
             return Ok(failed(&report, root, diagnostics));
@@ -107,6 +113,7 @@ fn assemble(root: &Path, entrypoint: &Path, masp_path: &Path) -> Result<Value> {
         "builtWith": BUILT_WITH,
         "rendered": rendered,
         "diagnostics": warnings,
+        "unresolved": unresolved.iter().map(Word::to_hex).collect::<Vec<_>>(),
     }))
 }
 
