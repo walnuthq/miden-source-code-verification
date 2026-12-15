@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import {
   accounts,
   COUNTER_CONTRACT_ID,
-  COUNTER_NOTE_ID,
   editProjectFile,
   readProjectFiles,
   request,
@@ -289,7 +288,7 @@ describe("GET /:networkId/verified-accounts/:accountId with a faked import", () 
     expect(res.body).toEqual({ error: "verified account not found" });
   });
 
-  it("returns 404 for a note's id, whatever its script", async () => {
+  it("returns 404 when the import answers a note, whatever its script", async () => {
     // The script is a verified account code, so the 404 comes from the
     // import's kind, not from a miss on the root.
     const res1 = await verifyCounterContract();
@@ -300,7 +299,7 @@ describe("GET /:networkId/verified-accounts/:accountId with a faked import", () 
       code: ACCOUNT_CODE,
       standardNote: null,
     }));
-    const res = await app.get(`/v1/${networkId}/verified-accounts/${COUNTER_NOTE_ID}`);
+    const res = await app.get(`/v1/${networkId}/verified-accounts/${COUNTER_CONTRACT_ID}`);
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: "verified account not found" });
   });

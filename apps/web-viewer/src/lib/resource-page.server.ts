@@ -1,6 +1,6 @@
 import type { Package } from "miden-source-code-verification-utils/api-registry";
 import { getNetworkName } from "miden-source-code-verification-utils/networks";
-import type { ResourceId } from "miden-source-code-verification-utils/resource-id";
+import { parseResourceId, type ResourceId } from "miden-source-code-verification-utils/resource-id";
 import { data } from "react-router";
 
 import { getVerifiedRecord } from "@/lib/api-registry.server";
@@ -28,9 +28,10 @@ type VerifiedRecord = Pick<ResourcePage, "verificationStatus" | "standardAccount
   components: { package: Package; createdAt: string; source: string }[];
 };
 
-// Throws a 404 for a network the registry doesn't serve and for a resource it
-// has no verified record of, which includes ids that don't resolve on-chain,
-// with a `NotVerifiedPage` as its data. Awaited rather than streamed so the
+// Throws a 404 for a network the registry doesn't serve, for an id that isn't
+// one of the resource's kind, and for a resource the registry has no verified
+// record of, which includes ids that don't resolve on-chain, with a
+// `NotVerifiedPage` as its data. Awaited rather than streamed so the
 // 404 is a real status, which can't be sent once the page has started
 // streaming.
 export async function loadResourcePage({
@@ -42,6 +43,15 @@ export async function loadResourcePage({
 }): Promise<ResourcePage> {
   const networkName = getNetworkName(networkId);
   if (!networkName) {
+    throw data({ standard: null } satisfies NotVerifiedPage, { status: 404 });
+  }
+  // A junk URL, or one kind's id under the other's path, is not verified
+  // whatever the registry would say: no lookup for it. An account ID with an
+  // upper-case prefix is one the registry looks up, though `parseResourceId`
+  // doesn't read it.
+  const id =
+    resource.kind === "account" ? resource.accountId.replace(/^0X/, "0x") : resource.noteId;
+  if (parseResourceId(id)?.kind !== resource.kind) {
     throw data({ standard: null } satisfies NotVerifiedPage, { status: 404 });
   }
   const record = await (resource.kind === "account"

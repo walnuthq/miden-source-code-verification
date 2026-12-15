@@ -4,6 +4,7 @@ import type {
   VerifiedAccountComponent,
   VerifiedNoteById,
 } from "miden-source-code-verification-utils/api-registry";
+import type { ResourceId } from "miden-source-code-verification-utils/resource-id";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { API_REGISTRY_TIMEOUT_MS } from "@/lib/constants.server";
@@ -124,6 +125,33 @@ describe("loadResourcePage", () => {
       }),
     ).rejects.toMatchObject({ init: { status: 404 } });
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("throws a 404 for an ID that isn't one of its kind's, before any lookup", async () => {
+    const fetch = registry(() => json(account));
+    const resources: ResourceId[] = [
+      { kind: "account", accountId: "not-an-id" },
+      { kind: "account", accountId: NOTE_ID },
+      { kind: "note", noteId: ACCOUNT_ID },
+      { kind: "note", noteId: NOTE_ID.replace("0x", "0X") },
+    ];
+    for (const resource of resources) {
+      await expect(loadResourcePage({ networkId: "mtst", resource })).rejects.toMatchObject({
+        data: { standard: null },
+        init: { status: 404 },
+      });
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["address", "mm", "mm1arnfum9xuwwlrvgvrefejwvlavn3vk24_qr7qqq9wr6w"],
+    ["ID with an upper-case prefix", "mtst", ACCOUNT_ID.replace("0x", "0X")],
+  ])("looks up an account by its %s", async (_, networkId, accountId) => {
+    const fetch = registry(() => json(account));
+    await loadResourcePage({ networkId, resource: { kind: "account", accountId } });
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch.mock.calls[0]?.[0]).toContain(accountId);
   });
 
   it("throws a 404 when the registry has no record for the resource", async () => {

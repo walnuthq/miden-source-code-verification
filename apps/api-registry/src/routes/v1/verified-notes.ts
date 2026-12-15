@@ -273,7 +273,8 @@ router.get("/:networkId/verified-notes/script/:script", async (req, res) => {
  *         description: >
  *           No verified note found for the given parameters, or no note
  *           with this id on `networkId`. A standard note is never verified:
- *           its 404 names it in `standardNote`.
+ *           its 404 names it in `standardNote`. A `noteId` that is not a
+ *           note id is answered the same way, without a lookup on chain.
  *         content:
  *           application/json:
  *             schema:

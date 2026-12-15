@@ -277,7 +277,9 @@ router.get("/:networkId/verified-accounts/code/:code", async (req, res) => {
  *           No verified account found for the given parameters, or no account
  *           with this id on `networkId`. An account whose every procedure
  *           belongs to a standard component is never verified: its 404 names
- *           the components in `standardAccountComponents`.
+ *           the components in `standardAccountComponents`. An `accountId`
+ *           that is not an account id or address is answered the same way,
+ *           without a lookup on chain.
  *         content:
  *           application/json:
  *             schema:
