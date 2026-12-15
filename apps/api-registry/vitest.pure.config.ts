@@ -10,6 +10,7 @@ export default defineConfig({
       "__tests__/api-compile.test.ts",
       "__tests__/masp-store.test.ts",
       "__tests__/query-errors.test.ts",
+      "__tests__/resource-ids.test.ts",
     ],
   },
 });

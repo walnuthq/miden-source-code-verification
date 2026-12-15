@@ -103,9 +103,11 @@ export const createHttpApiCompile = (baseUrl: string): ApiCompile => ({
     return response;
   },
   importResource: ({ networkId, resourceId }) =>
-    fetchJson<ImportedResource>(`${baseUrl}/${networkId}/import/${resourceId}`, {
-      signal: AbortSignal.timeout(API_COMPILE_IMPORT_TIMEOUT_MS),
-    }),
+    // The params arrive percent-decoded, and the registry doesn't check the network.
+    fetchJson<ImportedResource>(
+      `${baseUrl}/${encodeURIComponent(networkId)}/import/${encodeURIComponent(resourceId)}`,
+      { signal: AbortSignal.timeout(API_COMPILE_IMPORT_TIMEOUT_MS) },
+    ),
 });
 
 /** The api-compile `createApp` attached to the app handling `req`. */

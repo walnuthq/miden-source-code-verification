@@ -75,6 +75,12 @@ describe("createHttpApiCompile", () => {
     });
   });
 
+  it("encodes the import URL's segments", async () => {
+    const fetch = respondWith(Response.json({ type: "note", code: "0x01" }));
+    await apiCompile.importResource({ networkId: "../mtst", resourceId: "a/b?c" });
+    expect(fetch.mock.calls[0]?.[0]).toBe("http://api-compile/..%2Fmtst/import/a%2Fb%3Fc");
+  });
+
   it("posts the project and the resource to /verify", async () => {
     const fetch = respondWith(Response.json({ verified: false, root: "0x01" }));
     await verify();
