@@ -1,0 +1,61 @@
+name: Rust
+
+# Format, lint and test the helper crates (apps/api-compile/crates) when they
+# change. Separate from Check, which is the required status check and so runs
+# on every PR: this one compiles the Miden client from scratch, and most PRs
+# don't touch a crate. It is not a required check.
+
+on:
+  pull_request:
+    paths:
+      - "apps/api-compile/crates/**"
+      - ".github/workflows/rust.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/api-compile/crates/**"
+      - ".github/workflows/rust.yml"
+  workflow_dispatch:
+
+# Reads the code; writes nothing.
+permissions:
+  contents: read
+
+# A newer push to the same ref supersedes the run in flight.
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/api-compile/crates
+    env:
+      # Nothing is kept between runs, so incremental state is only overhead.
+      CARGO_INCREMENTAL: 0
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # rustup is preinstalled on the runner. With no argument it installs the
+      # channel and the components rust-toolchain.toml pins.
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      # No cargo cache: the repository's Actions cache is nearly full of the
+      # api-compile image's layers, and a target/ directory would evict them.
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      # The store_race tests run the real binaries; none of the tests reaches
+      # a network (docs/claude/testing.md).
+      - name: Test
+        run: cargo test --workspace --locked
