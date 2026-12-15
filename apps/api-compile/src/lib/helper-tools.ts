@@ -197,7 +197,8 @@ export type MidenAssembleOutput = {
 // The MASM project at `entrypoint` in `projectRoot`, assembled into a dev
 // package (with debug info) written to `maspPath` when it builds. The tool
 // reads nothing outside `projectRoot`: it turns away a manifest that names a
-// path outside it or a git dependency, as a failed build.
+// path outside it, a git dependency or a compiled package (`.masp`), as a
+// failed build.
 export const midenAssemble = ({
   projectRoot,
   entrypoint,
