@@ -1,6 +1,6 @@
 import type { Package } from "miden-source-code-verification-utils/api-registry";
 import { getNetworkName } from "miden-source-code-verification-utils/networks";
-import { parseResourceId, type ResourceId } from "miden-source-code-verification-utils/resource-id";
+import { hasValidId, type ResourceId } from "miden-source-code-verification-utils/resource-id";
 import { data } from "react-router";
 
 import { getVerifiedRecord } from "@/lib/api-registry.server";
@@ -46,12 +46,8 @@ export async function loadResourcePage({
     throw data({ standard: null } satisfies NotVerifiedPage, { status: 404 });
   }
   // A junk URL, or one kind's id under the other's path, is not verified
-  // whatever the registry would say: no lookup for it. An account ID with an
-  // upper-case prefix is one the registry looks up, though `parseResourceId`
-  // doesn't read it.
-  const id =
-    resource.kind === "account" ? resource.accountId.replace(/^0X/, "0x") : resource.noteId;
-  if (parseResourceId(id)?.kind !== resource.kind) {
+  // whatever the registry would say: no lookup for it.
+  if (!hasValidId(resource)) {
     throw data({ standard: null } satisfies NotVerifiedPage, { status: 404 });
   }
   const record = await (resource.kind === "account"

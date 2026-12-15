@@ -9,7 +9,7 @@ import type {
   VerifiedNoteById,
 } from "miden-source-code-verification-utils/api-registry";
 import { HttpError } from "miden-source-code-verification-utils/http-errors";
-import { parseResourceId } from "miden-source-code-verification-utils/resource-id";
+import { hasValidId } from "miden-source-code-verification-utils/resource-id";
 
 import db from "../db/index.ts";
 import type {
@@ -212,19 +212,14 @@ export async function findVerifiedRecord({
   resource: Resource;
   apiCompile: ApiCompile;
 }): Promise<VerifiedAccountById | VerifiedNoteById> {
-  const resourceId = resource.kind === "account" ? resource.accountId : resource.noteId;
   // Whatever is in the URL would otherwise reach api-compile, where finding
   // out it is no id of this kind costs a `miden-import` run, and a call to
   // the node for the other kind's id. The id goes on as it was sent: an
-  // address keeps its network for api-compile to check. `miden-import` also
-  // reads an account ID, but not a note ID, with an upper-case prefix, which
-  // `parseResourceId` doesn't.
-  const parsed = parseResourceId(
-    resource.kind === "account" ? resourceId.replace(/^0X/, "0x") : resourceId,
-  );
-  if (resourceId !== resourceId.trim() || parsed?.kind !== resource.kind) {
+  // address keeps its network for api-compile to check.
+  if (!hasValidId(resource)) {
     throw notFound(resource.kind);
   }
+  const resourceId = resource.kind === "account" ? resource.accountId : resource.noteId;
   const imported = await apiCompile
     .importResource({ networkId, resourceId })
     .catch((error: unknown) => {

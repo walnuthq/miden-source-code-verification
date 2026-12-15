@@ -2,11 +2,12 @@ import { bech32m, hex } from "@scure/base";
 
 import { getNetwork, isNetworkId, type NetworkId } from "./networks.ts";
 
-// Resource ID parsing for web-verifier's and web-viewer's forms. Addresses are
-// decoded in TypeScript following miden-protocol's `Address` encoding, so
-// neither app needs the Miden SDK (WASM).
+// Resource ID parsing for web-verifier's and web-viewer's forms, and the check
+// the registry and web-viewer make before looking up the ID in a URL. Addresses
+// are decoded in TypeScript following miden-protocol's `Address` encoding, so
+// no app needs the Miden SDK (WASM).
 
-// A Resource ID is valid when it is one of:
+// A Resource ID typed in a form is valid when it is one of:
 //  - an account ID in hex: "0x" followed by 30 hex digits
 //  - a note ID in hex: "0x" followed by 64 hex digits
 //  - a bech32 account address (see `decodeAddress`)
@@ -101,4 +102,15 @@ export function parseResourceId(value: string): ResourceId | null {
   }
   const address = decodeAddress(trimmed);
   return address && { kind: "account", accountId: address.accountId };
+}
+
+// Whether a resource named by a URL has an ID in a form `miden-import` reads as
+// one of its kind, so that no lookup is spent on any other. Unlike `parseResourceId`,
+// which reads what is typed in a form, it takes the ID as it stands: no
+// surrounding whitespace, and an account ID's prefix in either case, which
+// `miden-import` accepts for accounts but not for notes.
+export function hasValidId(resource: ResourceId): boolean {
+  const id =
+    resource.kind === "account" ? resource.accountId.replace(/^0X/, "0x") : resource.noteId;
+  return id === id.trim() && parseResourceId(id)?.kind === resource.kind;
 }

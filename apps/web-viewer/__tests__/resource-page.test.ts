@@ -132,6 +132,7 @@ describe("loadResourcePage", () => {
     const resources: ResourceId[] = [
       { kind: "account", accountId: "not-an-id" },
       { kind: "account", accountId: NOTE_ID },
+      { kind: "account", accountId: ` ${ACCOUNT_ID}` },
       { kind: "note", noteId: ACCOUNT_ID },
       { kind: "note", noteId: NOTE_ID.replace("0x", "0X") },
     ];

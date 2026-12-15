@@ -5,6 +5,7 @@ import {
   addressNetwork,
   decodeAddress,
   encodeAddress,
+  hasValidId,
   parseResourceId,
   RESOURCE_ID_PATTERN,
   resourceIdError,
@@ -171,6 +172,40 @@ describe("parseResourceId", () => {
     expect(parseResourceId("")).toBeNull();
     expect(parseResourceId("garbage")).toBeNull();
     expect(parseResourceId(ACCOUNT_ID.slice(0, -1))).toBeNull();
+  });
+});
+
+describe("hasValidId", () => {
+  const account = (accountId: string) => hasValidId({ kind: "account", accountId });
+  const note = (noteId: string) => hasValidId({ kind: "note", noteId });
+
+  it("accepts every form of its kind's ID that miden-import reads", () => {
+    const address = accountAddress("mtst", ACCOUNT_ID);
+    const digits = ACCOUNT_ID.slice(2);
+    for (const id of [ACCOUNT_ID, `0x${digits.toUpperCase()}`, `0X${digits}`]) {
+      expect(account(id)).toBe(true);
+    }
+    expect(account(address)).toBe(true);
+    expect(account(`${address}_qruqqypuyph`)).toBe(true);
+    expect(note(NOTE_ID)).toBe(true);
+    expect(note(`0x${NOTE_ID.slice(2).toUpperCase()}`)).toBe(true);
+  });
+
+  it("rejects the other kind's ID", () => {
+    expect(account(NOTE_ID)).toBe(false);
+    expect(note(ACCOUNT_ID)).toBe(false);
+    expect(note(accountAddress("mtst", ACCOUNT_ID))).toBe(false);
+  });
+
+  it("rejects a note ID with an upper-case prefix, as miden-import does", () => {
+    expect(note(NOTE_ID.replace("0x", "0X"))).toBe(false);
+  });
+
+  it("rejects malformed input and surrounding whitespace", () => {
+    for (const id of ["", "garbage", ACCOUNT_ID.slice(2), ` ${ACCOUNT_ID}`, `${ACCOUNT_ID}\n`]) {
+      expect(account(id)).toBe(false);
+    }
+    expect(note(`${NOTE_ID} `)).toBe(false);
   });
 });
 
