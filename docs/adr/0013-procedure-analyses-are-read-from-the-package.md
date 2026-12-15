@@ -1,6 +1,6 @@
 # What a procedure does is read from the package, and "can't tell" is an answer
 
-**Accepted** (read-only procedures 2026-11-04, #84; account procedures 2026-11-13, #140; foreign calls 2026-11-16, #142; parameter names 2026-11-17, #143).
+**Accepted** (read-only procedures 2026-11-04, #84; account procedures 2026-11-13, #140; foreign calls 2026-11-16, #142; parameter names 2026-11-17, #143, read from the package then and from the MASM source since [0009](0009-projects-are-masm-projects.md)).
 
 `miden-package-metadata` reports four things about a package that its manifest doesn't record: whether each export is read-only (`readOnly`), whether it can make a foreign call (`callsForeign`), which account procedures a note or transaction script calls (`accountProcedures`), and the names of each export's parameters (`parameters`). The README's "Read-only procedures" and "Account procedures" sections describe each value. The rules they share:
 

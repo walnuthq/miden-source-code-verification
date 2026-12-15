@@ -29,11 +29,11 @@ Run on 2026-11-24 with `miden-assembly` 0.36.4, and still what the design rests 
 
 - `masp` is the dev package. There is no second build: `debug`, `masm` and `warmLockfile` in a request are accepted and ignored, so clients written for Rust projects keep working.
 - `files` is the project as sent. There is no lockfile to add.
-- The assembler's report comes twice: `diagnostics`, structured, on both outcomes; and `stderr`, as the assembler renders it, for clients that show text ([0001](0001-a-failed-build-is-a-200.md)). `stdout` is empty.
+- The assembler's report comes twice: `diagnostics`, structured, on both outcomes, a list of `{ severity, message, file?, line?, column?, length?, label?, help? }` where `file` is relative to the project root and `line` and `column` start at 1; and `stderr`, as the assembler renders it, for clients that show text ([0001](0001-a-failed-build-is-a-200.md)). `stdout` is empty.
 - `builtWith` names the versions the assembler was built with. It replaces `cargoMidenVersion`.
 - `GET /lockfile` is gone.
 
 ## Considered Options
 
-- **Keep building Rust projects beside MASM ones.** Done for the rollout only: both paths lived in api-compile until the Playground had switched, then cargo was removed, and with it a 3 GB image, a 50 s cold start and the build isolation of [0006](0006-build-isolation.md).
+- **Keep building Rust projects beside MASM ones.** Done for the rollout only: both paths lived in api-compile until the Playground had switched, then cargo was removed, and with it a 3.3 GB image, a 50 s cold start and the build isolation of [0006](0006-build-isolation.md).
 - **Keep the Rust-built records, marked as such.** Rejected: nothing could rebuild or read them once the tools moved on, and the registry would have served records it could no longer check.

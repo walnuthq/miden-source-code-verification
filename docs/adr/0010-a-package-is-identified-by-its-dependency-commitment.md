@@ -6,7 +6,7 @@ A package's commitment, everywhere in this repository (api-compile's answers, th
 
 The two other values the package type offers were tried or considered:
 
-- **`commitment()`** also covers the source provenance section. For packages `cargo-miden` built, that section hashed the compiled `.wasm` under its absolute path, with crate hashes that depend on the host: the same sources gave another value on arm64 than on amd64, and in another target directory on the same machine (filed as 0xMiden/compiler#1505). A registry keyed on it would have held a different package per build machine.
+- **`commitment()`** also covers the source provenance section. For packages `cargo-miden` built, that section hashed the compiled `.wasm` under its absolute path, with crate hashes that depend on the host: the same project gave another value on arm64 than on amd64, and in another target directory on the same machine (filed as 0xMiden/compiler#1505). A registry keyed on it would have held a different package per build machine.
 - **`mast_forest_commitment()`** covers the code alone. Two packages with the same code and another name, version or manifest would be one package.
 
 ## Consequences

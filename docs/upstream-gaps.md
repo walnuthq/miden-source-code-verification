@@ -1,6 +1,6 @@
 # Upstream Miden gaps this repository works around
 
-Workarounds the helper crates (`apps/api-compile/crates`) carry because of their Miden dependencies, each with what to ask upstream. None is filed.
+Workarounds the helper crates (`apps/api-compile/crates`) carry because of their Miden dependencies, each with what to ask upstream. None of these is filed.
 
 The causes were read from the 0.17 client and 0.35 VM crate sources on 2026-11-11. On 2026-12-15, with the crates on `miden-client` 0.19.1 and the VM crates on 0.36.7, each workaround below was still in the code, but the upstream causes were not read again: check a finding against the current release, and search for a duplicate, before filing it.
 
@@ -11,8 +11,8 @@ The causes were read from the 0.17 client and 0.35 VM crate sources on 2026-11-1
 | A missing or private note is reported by message string only (`NoteImportError(String)`) | `miden-import` and `miden-verifier` match two literal messages to tell "never" (exit 2) from "retry"       | Typed variants, as accounts have                                                    |
 | Reading one public account or note needs a full client with a store                      | A SQLite store per network on the server, and the two failure modes below                                  | A documented read-only fetch by id with no store                                    |
 | A store used against a second network is rejected by the node, without saying why        | One store directory per network (`network_dir`)                                                            | Record the network in the store and fail the build of the client with a typed error |
-| A store from an older schema is refused, with no migration                               | Delete the store by hand on the host (`docs/claude/local-development.md`)                                  | Migrate, or say the store must be recreated                                         |
-| No `NetworkId` to `Endpoint` mapping, and no public `mlcl` constant                      | The same string match in three tools                                                                       | `Endpoint::try_from(&NetworkId)` and a constructor for the local network            |
+| A store from an older schema is refused, with no migration                               | A fresh cache directory on the host (`docs/claude/local-development.md`)                                   | Migrate, or say the store must be recreated                                         |
+| No `NetworkId` to `Endpoint` mapping, and no public `mlcl` constant                      | The same string match in `miden-import` and `miden-verifier`                                               | `Endpoint::try_from(&NetworkId)` and a constructor for the local network            |
 | Waiting for a transaction or a note exists only behind the `testing` feature             | Polling loops in `generate-fixtures`                                                                       | Public methods that take a timeout                                                  |
 | A request can't carry both a custom script and own output notes                          | Fixture accounts carry the standard wallet and pay their fee through a note, which shaped what they deploy | Compose the two, or a way to pay the fee that doesn't take the script slot          |
 | The signature types (`FunctionType`, `Type`) aren't re-exported                          | `miden-package-metadata` pins `miden-assembly-syntax` to the version the client resolves                   | Re-export `ast::types` beside the package types                                     |
@@ -37,10 +37,10 @@ The causes were read from the 0.17 client and 0.35 VM crate sources on 2026-11-1
 
 ## Faucet
 
-| Finding                                                                                         | Our workaround                                                                           | Ask                          |
-| ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------- |
-| `miden-faucet-lib` pins its own `miden-client`                                                  | `generate-fixtures` calls the two HTTP endpoints and solves the proof of work by hand    | A types-only client crate    |
-| `/get_tokens` answers a note id before the note is on chain, with no way to ask how it is going | Polling with our own timeout, unable to tell a slow funding service from a stalled chain | A status endpoint for a mint |
+| Finding                                                                                         | Our workaround                                                                             | Ask                          |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------- |
+| `miden-faucet-lib` pins its own `miden-client`                                                  | `generate-fixtures` calls the two HTTP endpoints and solves the proof of work by hand      | A types-only client crate    |
+| `/get_tokens` answers a note id before the note is on chain, with no way to ask how it is going | Polling with our own timeout, unable to tell a slow funding service from a stalled network | A status endpoint for a mint |
 
 ## Suggested order
 
