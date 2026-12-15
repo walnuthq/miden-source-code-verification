@@ -1,7 +1,8 @@
 name: Rust
 
 # Format, lint and test the helper crates (apps/api-compile/crates) when they
-# change. Separate from Check, which is the required status check and so runs
+# change, or when miden-standards does, which a standard-components test reads.
+# Separate from Check, which is the required status check and so runs
 # on every PR: this one compiles the Miden client from scratch, and most PRs
 # don't touch a crate. It is not a required check.
 
@@ -9,11 +10,13 @@ on:
   pull_request:
     paths:
       - "apps/api-compile/crates/**"
+      - "apps/api-compile/miden-standards/**"
       - ".github/workflows/rust.yml"
   push:
     branches: [main]
     paths:
       - "apps/api-compile/crates/**"
+      - "apps/api-compile/miden-standards/**"
       - ".github/workflows/rust.yml"
   workflow_dispatch:
 
