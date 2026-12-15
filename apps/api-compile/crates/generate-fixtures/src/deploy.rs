@@ -51,9 +51,9 @@ impl Packages {
         let build = |project: &str| -> Result<Package> {
             eprintln!("Assembling {project}…");
             let manifest = root.join(project).join("miden-project.toml");
-            let package = miden_assemble::build(&manifest, &root, false)
+            let build = miden_assemble::build(&manifest, &root, false)
                 .map_err(|report| anyhow!("failed to assemble {project}:\n{report:?}"))?;
-            Ok(Package::clone(&package))
+            Ok(Package::clone(&build.package))
         };
 
         Ok(Self {

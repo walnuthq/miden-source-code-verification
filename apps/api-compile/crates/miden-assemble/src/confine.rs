@@ -6,8 +6,9 @@
 //! workspace manifest in every directory above the one it starts from. So,
 //! before it runs, every `miden-project.toml` in the project is read here and
 //! refused when it names a path outside the project, a path that isn't plain
-//! (the assembler reads some as URIs, `file://localhost/…` among them), or a
-//! git repository; the project may hold no symbolic link, and the directories
+//! (the assembler reads some as URIs, `file://localhost/…` among them), a
+//! git repository, or a compiled package, whose code would come without its
+//! source; the project may hold no symbolic link, and the directories
 //! above it must hold no manifest.
 
 use anyhow::{Result, bail};
@@ -47,8 +48,8 @@ pub fn check_ancestors(root: &Path) -> Result<()> {
 }
 
 /// The first symbolic link under `root`, which must be canonical, or else the
-/// first manifest that names a path outside it, a path that isn't plain, or a
-/// git repository. A manifest that isn't valid TOML is left to the assembler,
+/// first manifest that names a path outside it, a path that isn't plain, a
+/// git repository, or a compiled package. A manifest that isn't valid TOML is left to the assembler,
 /// which reports it if it reads it.
 pub fn check_project(root: &Path) -> Result<Option<Refusal>> {
     let mut manifests = Vec::new();
@@ -105,6 +106,14 @@ fn check_table(table: &Table, directory: &Path, root: &Path) -> Option<String> {
             ("path", Value::String(path)) => {
                 if let Some(reason) = check_path(path, directory, root) {
                     return Some(reason);
+                }
+                // The assembler links such a dependency as it is, with no
+                // source.
+                if normalize(&directory.join(path))
+                    .extension()
+                    .is_some_and(|extension| extension == "masp")
+                {
+                    return Some("compiled package dependencies are not supported".into());
                 }
             }
             ("members", Value::Array(members)) => {
@@ -260,6 +269,27 @@ mod tests {
             )])
             .map(|refusal| refusal.reason),
             Some("git dependencies are not supported".into())
+        );
+    }
+
+    #[test]
+    fn refuses_compiled_package_dependencies() {
+        for path in ["b.masp", "../b/b.masp", "b.masp/", "b.masp/x/.."] {
+            assert_eq!(
+                refusal(&[(
+                    "a",
+                    &format!("[dependencies]\nb = {{ path = \"{path}\" }}\n")
+                )]),
+                Some(Refusal {
+                    file: "a/miden-project.toml".into(),
+                    reason: "compiled package dependencies are not supported".into(),
+                }),
+                "{path}"
+            );
+        }
+        // A workspace's dependencies, which its members inherit.
+        assert!(
+            refusal(&[("", "[workspace.dependencies]\nb = { path = \"b.masp\" }\n")]).is_some()
         );
     }
 

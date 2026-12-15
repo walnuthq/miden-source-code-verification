@@ -183,18 +183,22 @@ export const midenPackageMetadata = (
 // either way: built, with the warnings, or failed, with at least one error.
 // `rendered` is the report as the assembler renders it, paths relative to the
 // project root: empty for a build with no warnings. `builtWith` names the
-// versions the tool was built with.
+// versions the tool was built with. `unresolved` comes with a built project: the
+// MAST roots its package invokes whose code is neither in the project nor in a
+// package built into the tool. Only an older tool leaves it out.
 export type MidenAssembleOutput = {
   built: boolean;
   builtWith: string;
   rendered: string;
   diagnostics: BuildDiagnostic[];
+  unresolved?: string[];
 };
 
 // The MASM project at `entrypoint` in `projectRoot`, assembled into a dev
 // package (with debug info) written to `maspPath` when it builds. The tool
 // reads nothing outside `projectRoot`: it turns away a manifest that names a
-// path outside it or a git dependency, as a failed build.
+// path outside it, a git dependency or a compiled package (`.masp`), as a
+// failed build.
 export const midenAssemble = ({
   projectRoot,
   entrypoint,

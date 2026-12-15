@@ -28,6 +28,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "find-standard-records": "node --env-file-if-exists=.env scripts/find-standard-records.ts",
+    "find-unresolved-records": "node --env-file-if-exists=.env --conditions development scripts/find-unresolved-records.ts",
     "lint": "oxlint --deny-warnings && oxfmt --check",
     "format": "oxfmt && oxlint --fix"
   },

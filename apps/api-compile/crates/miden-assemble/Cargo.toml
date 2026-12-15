@@ -10,6 +10,8 @@ clap = { version = "4.6", features = ["derive"] }
 # against: the core library, the protocol library, the transaction kernel and
 # the standards library.
 miden-assembly.workspace = true
+# For `unresolved.rs`, which walks the MAST of the packages.
+miden-core.workspace = true
 miden-core-lib.workspace = true
 miden-mast-package.workspace = true
 miden-package-registry.workspace = true
