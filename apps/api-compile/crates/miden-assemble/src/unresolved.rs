@@ -11,8 +11,9 @@ use miden_core::mast::{MastForest, MastNode, MastNodeExt, MastNodeId};
 use miden_mast_package::{Package, PackageExport, Word};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-/// A forest the walk can enter, and whether a built-in package holds it.
-struct Source<'a> {
+/// A package's forest, which holds the code of its procedures, and whether the
+/// package is a built-in one.
+struct Holder<'a> {
     forest: &'a MastForest,
     built_in: bool,
 }
@@ -30,15 +31,15 @@ pub fn unresolved<'a>(
     artifacts: impl IntoIterator<Item = &'a Package>,
     built_in: &BTreeSet<Word>,
 ) -> Vec<Word> {
-    let mut sources = vec![Source {
+    let mut holders = vec![Holder {
         forest: package.mast_forest(),
         built_in: false,
     }];
-    sources.extend(artifacts.into_iter().map(|artifact| Source {
+    holders.extend(artifacts.into_iter().map(|artifact| Holder {
         forest: artifact.mast_forest(),
         built_in: built_in.contains(&artifact.dependency_commitment()),
     }));
-    let bodies = bodies(&sources);
+    let bodies = bodies(&holders);
 
     let mut missing = BTreeSet::new();
     let mut pending: Vec<(usize, MastNodeId)> = Vec::new();
@@ -60,39 +61,39 @@ pub fn unresolved<'a>(
     // A worklist, not recursion: the project is untrusted and its code can
     // nest deeply.
     let mut seen = HashSet::new();
-    while let Some((source, id)) = pending.pop() {
-        if !seen.insert((source, id)) {
+    while let Some((holder, id)) = pending.pop() {
+        if !seen.insert((holder, id)) {
             continue;
         }
-        let node = &sources[source].forest[id];
+        let node = &holders[holder].forest[id];
         if let MastNode::External(_) = node {
             let digest = node.digest();
             match bodies.get(&digest) {
-                Some(&(holder, _)) if sources[holder].built_in => {}
+                Some(&(holder, _)) if holders[holder].built_in => {}
                 Some(&body) => pending.push(body),
                 None => {
                     missing.insert(digest);
                 }
             }
         } else {
-            node.for_each_child(|child| pending.push((source, child)));
+            node.for_each_child(|child| pending.push((holder, child)));
         }
     }
     missing.into_iter().collect()
 }
 
-/// The body of each procedure in `sources`, by digest. A procedure root that is
+/// The body of each procedure in `holders`, by digest. A procedure root that is
 /// itself external, as a re-export is, has none. A built-in package's comes
 /// first when several hold the same one.
-fn bodies(sources: &[Source]) -> HashMap<Word, (usize, MastNodeId)> {
+fn bodies(holders: &[Holder]) -> HashMap<Word, (usize, MastNodeId)> {
     let mut bodies = HashMap::new();
     for built_in in [true, false] {
-        for (index, source) in sources.iter().enumerate() {
-            if source.built_in != built_in {
+        for (index, holder) in holders.iter().enumerate() {
+            if holder.built_in != built_in {
                 continue;
             }
-            for &root in source.forest.procedure_roots() {
-                let node = &source.forest[root];
+            for &root in holder.forest.procedure_roots() {
+                let node = &holder.forest[root];
                 if !node.is_external() {
                     bodies.entry(node.digest()).or_insert((index, root));
                 }
