@@ -10,6 +10,17 @@ import { verify, writeResourceFile } from "../lib/verify.ts";
 
 const router = Router();
 
+const MAX_LISTED_ROOTS = 5;
+
+// Why a package that matches is refused
+// (docs/adr/0015-a-verified-project-holds-its-code.md).
+const unresolvedError = (roots: string[]) => {
+  const listed = roots.slice(0, MAX_LISTED_ROOTS).join(", ");
+  const more =
+    roots.length > MAX_LISTED_ROOTS ? ` and ${roots.length - MAX_LISTED_ROOTS} more` : "";
+  return `the project doesn't hold the code of these procedures, invoked by MAST root: ${listed}${more}. Add the project that defines them as a path dependency.`;
+};
+
 // Verifies the assembly's package, in its slot, while the package is on disk.
 // A failed run throws a `VerifierError`, answered with its status.
 const verifyAssembly = async ({
@@ -30,9 +41,20 @@ const verifyAssembly = async ({
   if (!assembly.built) {
     return { error: assembly.stderr };
   }
-  // The package as the answer carries it: no path on disk, and no build
-  // output, which a verification doesn't answer.
-  const { maspPath, built: _built, stdout: _stdout, stderr: _stderr, ...answer } = assembly;
+  // The package as the answer carries it: no path on disk, no unresolved
+  // roots, and no build output, which a verification doesn't answer.
+  const {
+    maspPath,
+    unresolved,
+    built: _built,
+    stdout: _stdout,
+    stderr: _stderr,
+    ...answer
+  } = assembly;
+  // A missing list isn't an empty one: nothing would be checked.
+  if (!unresolved) {
+    throw new Error("miden-assemble is out of date: it printed no `unresolved`");
+  }
   const resourcePath = resource ? await writeResourceFile(resource) : undefined;
   try {
     const { verified, root } = await verify({
@@ -43,6 +65,9 @@ const verifyAssembly = async ({
       commitment: answer.commitment,
       signal,
     });
+    if (verified && unresolved.length > 0) {
+      return { error: unresolvedError(unresolved) };
+    }
     return { verified, root, ...answer };
   } finally {
     if (resourcePath) {

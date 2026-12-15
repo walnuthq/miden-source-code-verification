@@ -9,12 +9,12 @@ import { abortOnClose } from "../lib/utils.ts";
 const router = Router();
 
 // The answer (docs/adr/0009-projects-are-masm-projects.md): the
-// assembly without its path on disk.
+// assembly without its path on disk, nor what only `/verify` reads.
 const assemblyResponse = (assembly: Assembly): CompileResponse => {
   if (!assembly.built) {
     return assembly;
   }
-  const { maspPath: _maspPath, ...response } = assembly;
+  const { maspPath: _maspPath, unresolved: _unresolved, ...response } = assembly;
   return response;
 };
 

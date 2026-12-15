@@ -52,6 +52,10 @@ export type Assembly =
       // The package on disk, for the verifier. Gone once `queueAssemble`'s
       // `use` returns.
       maspPath: string;
+      // The roots the package invokes whose code the project doesn't hold, for
+      // `/verify`. Like `maspPath`, no route answers it. Undefined when the
+      // assembler is too old to tell.
+      unresolved: string[] | undefined;
     } & BuiltPackage &
       AssemblyReport);
 
@@ -77,7 +81,7 @@ const assemble = async (
   if ("error" in assembled) {
     throw new Error(assembled.error);
   }
-  const { built, builtWith, rendered, diagnostics } = assembled.output;
+  const { built, builtWith, rendered, diagnostics, unresolved } = assembled.output;
   const report = { stdout: "", stderr: rendered, diagnostics, builtWith };
   if (!built) {
     return { built: false, ...report };
@@ -107,6 +111,7 @@ const assemble = async (
     built: true,
     ...report,
     maspPath,
+    unresolved,
     masp: maspBuffer.toString("base64"),
     commitment,
     kind,
