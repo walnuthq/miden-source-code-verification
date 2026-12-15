@@ -37,7 +37,7 @@ export type BuiltPackage = {
 };
 
 // One problem the assembler found in a MASM project, as `miden-assemble`
-// reports it (`spec/remove-rust/README.md`, "The MASM wire format"). `file` is
+// reports it (docs/adr/0009-projects-are-masm-projects.md). `file` is
 // relative to the project root, `line` and `column` start at 1, and `column`
 // and `length` count characters. The span keys are absent when the problem
 // has no place in a file, such as an unresolvable dependency.
@@ -53,8 +53,7 @@ export type BuildDiagnostic = {
   help?: string;
 };
 
-// What a build reports beside its package (`spec/remove-rust/README.md`, "The
-// MASM wire format").
+// What a build reports beside its package (docs/adr/0009-projects-are-masm-projects.md).
 export type AssemblyReport = {
   // Every problem the assembler found: none or warnings when the project
   // built, at least one error when it didn't.

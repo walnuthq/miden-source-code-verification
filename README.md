@@ -241,7 +241,7 @@ It deletes their verified account components and notes, then the account codes l
 
 ### Rust packages
 
-The registry held packages that `cargo-miden` built until 2026-11-27, when they were deleted with the verified accounts and notes built from them, on every network (`spec/remove-rust`, decision 5). No record or stored file of a Rust package is left.
+The registry held packages that `cargo-miden` built until 2026-11-27, when they were deleted with the verified accounts and notes built from them, on every network ([ADR 0009](docs/adr/0009-projects-are-masm-projects.md)). No record or stored file of a Rust package is left.
 
 ### Front-end URLs on Cloudflare
 

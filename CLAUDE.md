@@ -32,4 +32,4 @@ The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready
 
 ### Domain docs
 
-Single-context: root `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`. Specs live in `spec/`.
+Single-context: root `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`. A spec lives in `spec/` while it is being built; once shipped, its decisions move to an ADR and it is deleted.

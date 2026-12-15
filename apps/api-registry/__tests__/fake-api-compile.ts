@@ -13,8 +13,7 @@ export const fakeApiCompile = (calls: Partial<ApiCompile> = {}): ApiCompile => (
 
 // What `/verify` answers for a MASM project that verified, without its
 // `root`: the assembler's `builtWith` and `diagnostics`, no storage schemas,
-// and the files as sent (`spec/remove-rust/README.md`, "The MASM wire
-// format").
+// and the files as sent (docs/adr/0009-projects-are-masm-projects.md).
 export const masmVerified = (
   files: Record<string, string>,
   commitment: string,

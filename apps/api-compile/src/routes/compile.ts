@@ -8,7 +8,7 @@ import { abortOnClose } from "../lib/utils.ts";
 
 const router = Router();
 
-// The answer (the README of spec/remove-rust, "The MASM wire format"): the
+// The answer (docs/adr/0009-projects-are-masm-projects.md): the
 // assembly without its path on disk.
 const assemblyResponse = (assembly: Assembly): CompileResponse => {
   if (!assembly.built) {
