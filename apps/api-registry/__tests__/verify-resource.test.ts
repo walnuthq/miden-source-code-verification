@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 
 import { and, eq } from "drizzle-orm";
 import type { VerifyResponse } from "miden-source-code-verification-utils/api-compile";
@@ -345,6 +346,27 @@ describe("verifyResource", () => {
 
     expect(await getPackage(COMMITMENT)).toBeUndefined();
     expect(await maspStore.get(COMMITMENT)).toBeNull();
+  });
+
+  it("keeps the artifact when another verification stored it after the failed one", async () => {
+    const root = `0x${"01".repeat(32)}`;
+    const { put } = maspStore;
+    let other: Promise<boolean> | undefined;
+    vi.spyOn(maspStore, "put").mockImplementationOnce(async (commitment, masp) => {
+      await put(commitment, masp);
+      // Waits for this one to end, then records the package itself.
+      other = onOwnConnection(() => verifyBuilt(NOTE, built(), root));
+      await setTimeout(300);
+      throw new Error("connection lost");
+    });
+
+    await expect(onOwnConnection(() => verifyBuilt(NOTE, built(), root))).rejects.toThrow(
+      "connection lost",
+    );
+
+    expect(await other).toBe(true);
+    expect(await getPackage(COMMITMENT)).toBeDefined();
+    expect(await maspStore.get(COMMITMENT)).not.toBeNull();
   });
 
   describe("a record the playground verified", () => {

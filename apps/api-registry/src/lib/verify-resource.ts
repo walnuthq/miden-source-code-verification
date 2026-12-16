@@ -270,8 +270,9 @@ export const verifyResource = async ({
     });
   } catch (error) {
     // The write or the commit failed, maybe after the artifact was stored. If
-    // deleting it fails too, as when the database is down, it stays until a
-    // retry rewrites it: the error to answer is the first one.
+    // deleting it fails too, as when the database is down or the client's
+    // disconnection closed its connection, it stays until a retry rewrites it:
+    // the error to answer is the first one.
     if (artifactSent) {
       await deleteUnusedMasp(maspStore, commitment).catch(() => {});
     }

@@ -220,7 +220,7 @@ describe("cleanupPlaygroundResources", () => {
   it("keeps the artifact of a package verified again while it runs", async () => {
     const oldPackage = await insertPackage(maspStore, hex("a1"));
     await insertNote(hex("01"), oldPackage, PLAYGROUND_SOURCE, OLD);
-    // The verification starts once the rows are gone, and gets the time to
+    // The verification starts once the row is deleted, and gets the time to
     // finish before the artifact is deleted, unless the cleanup holds it back.
     let verification: Promise<boolean> | undefined;
     const slowStore: MaspStore = {
@@ -271,31 +271,54 @@ describe("cleanupPlaygroundResources", () => {
     });
   });
 
-  it("deletes the other artifacts when one can't be deleted", async () => {
-    for (const [script, commitment] of [
-      [hex("01"), hex("a1")],
-      [hex("02"), hex("a2")],
-    ] as const) {
-      await insertNote(script, await insertPackage(maspStore, commitment), PLAYGROUND_SOURCE, OLD);
+  it("keeps a package verified again before its turn", async () => {
+    const commitments = [hex("a1"), hex("a2")];
+    for (const commitment of commitments) {
+      const oldPackage = await insertPackage(maspStore, commitment);
+      await insertNote(commitment, oldPackage, PLAYGROUND_SOURCE, OLD);
     }
-    let failed: string | undefined;
-    const failingStore: MaspStore = {
+    // While the first package is being deleted, the other one is verified:
+    // that waits for the first deletion, then runs before the second.
+    let kept = "";
+    let verification: Promise<boolean> | undefined;
+    const slowStore: MaspStore = {
       ...maspStore,
       delete: async (commitment) => {
-        if (!failed) {
-          failed = commitment;
-          throw new Error("store unavailable");
+        if (!verification) {
+          kept = commitments.find((other) => other !== commitment) ?? "";
+          verification = verifyAccount(maspStore, hex("02"), kept);
+          await setTimeout(500);
         }
         await maspStore.delete(commitment);
       },
     };
 
+    const result = await cleanupPlaygroundResources({ maspStore: slowStore, now: NOW });
+
+    expect(await verification).toBe(true);
+    expect(result).toMatchObject({ packages: 1, masps: 1 });
+    expect(await ids()).toMatchObject({ packages: [kept], components: 1 });
+    expect(await maspStore.get(kept)).not.toBeNull();
+  });
+
+  it("finishes on the next run when an artifact can't be deleted", async () => {
+    const oldPackage = await insertPackage(maspStore, hex("a1"));
+    await insertNote(hex("01"), oldPackage, PLAYGROUND_SOURCE, OLD);
+    const failingStore: MaspStore = {
+      ...maspStore,
+      delete: () => Promise.reject(new Error("store unavailable")),
+    };
+
     await expect(cleanupPlaygroundResources({ maspStore: failingStore, now: NOW })).rejects.toThrow(
       "store unavailable",
     );
+    expect(await maspStore.get(hex("a1"))).not.toBeNull();
 
-    for (const commitment of [hex("a1"), hex("a2")]) {
-      expect((await maspStore.get(commitment)) !== null).toBe(commitment === failed);
-    }
+    expect(await cleanupPlaygroundResources({ maspStore, now: NOW })).toMatchObject({
+      packages: 1,
+      masps: 1,
+    });
+    expect((await ids()).packages).toEqual([]);
+    expect(await maspStore.get(hex("a1"))).toBeNull();
   });
 });
