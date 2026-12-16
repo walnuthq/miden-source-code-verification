@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { openProject } from "miden-source-code-verification-utils/project";
+import { hasValidId } from "miden-source-code-verification-utils/resource-id";
 
 import { abortOnClose } from "../../lib/abort-on-close.ts";
 import { getApiCompile } from "../../lib/api-compile.ts";
@@ -11,7 +12,7 @@ import { getMaspStore } from "../../storage/masp-store.ts";
 const router: Router = Router();
 
 type VerifyNoteRequestBody = {
-  noteId?: string;
+  noteId?: unknown;
   files?: unknown;
   entrypoint?: unknown;
   source?: string;
@@ -76,8 +77,9 @@ type VerifyNoteRequestBody = {
  *       "400":
  *         description: >
  *           Invalid request: a body that isn't valid JSON; a missing `noteId`
- *           or `files`; a file path that isn't project-relative (`..`, a
- *           leading `/`), or a file whose content isn't a string; an
+ *           or `files`; a `noteId` that isn't a note id; a file path that
+ *           isn't project-relative (`..`, a leading `/`), or a file whose
+ *           content isn't a string; an
  *           `entrypoint` that isn't a relative directory; a `Cargo.toml` at the
  *           entrypoint (a Rust project, no longer verified); no
  *           `miden-project.toml` there, or one that isn't valid TOML or has
@@ -136,6 +138,12 @@ router.post("/:networkId/verified-notes", async (req, res) => {
   const { noteId, files, entrypoint, source } = req.body as VerifyNoteRequestBody;
   if (!noteId) {
     res.status(400).json({ error: "missing noteId" });
+    return;
+  }
+  // api-compile verifies against whichever kind of resource the id names, so
+  // the other kind's would be recorded here under its root.
+  if (typeof noteId !== "string" || !hasValidId({ kind: "note", noteId })) {
+    res.status(400).json({ error: "invalid noteId" });
     return;
   }
   const opened = openProject(files, entrypoint);
