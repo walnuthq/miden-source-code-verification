@@ -16,6 +16,7 @@ export const MAX_BUSY_RETRIES = 3;
 
 // Messages for failures that aren't about the submitted sources.
 const UNAVAILABLE_MESSAGES: Record<number, string> = {
+  429: "Too many verifications from your network. Please try again in a minute.",
   502: "The verifier could not reach the compiler. Please try again later.",
   503: "The verifier is busy. Please try again in a few minutes.",
   504: "The verifier took too long to answer. Please try again later.",

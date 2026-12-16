@@ -119,6 +119,8 @@ type VerifyAccountRequestBody = {
  *               properties:
  *                 error:
  *                   type: string
+ *       "429":
+ *         $ref: '#/components/responses/RateLimited'
  *       "500":
  *         description: Verification failed.
  *         content:

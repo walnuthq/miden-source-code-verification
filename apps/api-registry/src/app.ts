@@ -4,8 +4,19 @@ import { errorHandler, notFound } from "miden-source-code-verification-utils/htt
 
 import { type Database, dbScope } from "./db/context.ts";
 import { type ApiCompile, createHttpApiCompile } from "./lib/api-compile.ts";
-import { ALLOWED_ORIGINS, API_COMPILE_URL, MASP_STORAGE_DIR, PORT } from "./lib/constants.ts";
+import {
+  ALLOWED_ORIGINS,
+  API_COMPILE_URL,
+  MASP_STORAGE_DIR,
+  PORT,
+  TRUST_PROXY_HOPS,
+} from "./lib/constants.ts";
 import { hideQueryErrors } from "./lib/query-errors.ts";
+import {
+  createVerificationLimiter,
+  limitVerifications,
+  type RateLimiter,
+} from "./lib/rate-limit.ts";
 import adminRouter from "./routes/admin.ts";
 import packagesRouterV1 from "./routes/v1/packages.ts";
 import verifiedAccountsRouterV1 from "./routes/v1/verified-accounts.ts";
@@ -401,6 +412,23 @@ import { createFsMaspStore, type MaspStore } from "./storage/masp-store.ts";
  *             properties:
  *               error:
  *                 type: string
+ *     RateLimited:
+ *       description: >
+ *         The client requested too many verifications (`too many verifications,
+ *         retry later`). Only the two `POST` routes are limited. Retry after the
+ *         number of seconds in `Retry-After`.
+ *       headers:
+ *         Retry-After:
+ *           description: Seconds to wait before retrying.
+ *           schema:
+ *             type: integer
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               error:
+ *                 type: string
  */
 
 type CreateAppOptions = {
@@ -422,14 +450,23 @@ type CreateAppOptions = {
    * at `API_COMPILE_URL`; in-process tests pass a fake.
    */
   apiCompile?: ApiCompile;
+  /**
+   * Limits the verifications each client address may request. Defaults to a
+   * count in memory, or to no limit when `VERIFY_RATE_LIMIT` is unset;
+   * deployments whose instances don't share memory (e.g. Cloudflare Workers)
+   * supply their own.
+   */
+  rateLimiter?: RateLimiter;
 };
 
 export const createApp = ({
   requestDbFactory,
   maspStore,
   apiCompile,
+  rateLimiter = createVerificationLimiter(),
 }: CreateAppOptions = {}): Express => {
   const app = express();
+  app.set("trust proxy", TRUST_PROXY_HOPS);
   app.locals.maspStore = maspStore ?? createFsMaspStore(MASP_STORAGE_DIR);
   app.locals.apiCompile = apiCompile ?? createHttpApiCompile(API_COMPILE_URL);
 
@@ -452,10 +489,19 @@ export const createApp = ({
   app.use(
     cors({
       origin: allowedOrigins.includes("*") ? true : allowedOrigins,
-      // Lets browser clients read how long to wait after a 503.
+      // Lets browser clients read how long to wait after a 429 or a 503.
       exposedHeaders: ["Retry-After"],
     }),
   );
+
+  // After `cors`, so a browser can read the refusal, and before the body of a
+  // refused request is parsed.
+  if (rateLimiter) {
+    app.post(
+      ["/v1/:networkId/verified-accounts", "/v1/:networkId/verified-notes"],
+      limitVerifications(rateLimiter),
+    );
+  }
 
   app.use(express.json({ limit: "1mb" }));
 

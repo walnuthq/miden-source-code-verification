@@ -12,5 +12,5 @@
 - **Records per account id and note id**, with the source as two text columns. Replaced by the root key and a `files` map per package.
 - **`422` for a failed build and a server-sent event stream of compiler output.** Replaced by [0001](0001-a-failed-build-is-a-200.md) and the `diagnostics` list.
 - **A `200` with the existing record when a verification is sent twice.** It answers `409` ([0012](0012-another-source-takes-over-a-playground-record.md) has the one exception).
-- **Rate limiting per IP and optional API keys on the write routes.** Not built: the write routes are open, bounded only by api-compile's queues. It is still wanted.
+- **Rate limiting per IP and optional API keys on the write routes.** The rate limit came later, and API keys are deferred ([0016](0016-rate-limiting-and-api-keys.md)).
 - **A fresh container per request.** Rejected on its cold start ([0006](0006-build-isolation.md)).

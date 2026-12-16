@@ -12,6 +12,10 @@
       "types": "./dist/src/db/index.d.ts",
       "default": "./dist/src/db/index.js"
     },
+    "./rate-limit": {
+      "types": "./dist/src/lib/rate-limit.d.ts",
+      "default": "./dist/src/lib/rate-limit.js"
+    },
     "./storage": {
       "types": "./dist/src/storage/masp-store.d.ts",
       "default": "./dist/src/storage/masp-store.js"
