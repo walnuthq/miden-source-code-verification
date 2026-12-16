@@ -104,8 +104,9 @@ export function parseResourceId(value: string): ResourceId | null {
   return address && { kind: "account", accountId: address.accountId };
 }
 
-// Whether a resource named by a URL has an ID in a form `miden-import` reads as
-// one of its kind, so that no lookup is spent on any other. Unlike `parseResourceId`,
+// Whether a resource named by a request has an ID in a form `miden-import` and
+// `miden-verifier` read as one of its kind, so that no lookup is spent on any
+// other and none is verified as the wrong kind. Unlike `parseResourceId`,
 // which reads what is typed in a form, it takes the ID as it stands: no
 // surrounding whitespace, and an account ID's prefix in either case, which
 // `miden-import` accepts for accounts but not for notes.

@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { openProject } from "miden-source-code-verification-utils/project";
+import { hasValidId } from "miden-source-code-verification-utils/resource-id";
 
 import { abortOnClose } from "../../lib/abort-on-close.ts";
 import { getApiCompile } from "../../lib/api-compile.ts";
@@ -11,7 +12,7 @@ import { getMaspStore } from "../../storage/masp-store.ts";
 const router: Router = Router();
 
 type VerifyAccountRequestBody = {
-  accountId?: string;
+  accountId?: unknown;
   files?: unknown;
   entrypoint?: unknown;
   source?: string;
@@ -77,8 +78,9 @@ type VerifyAccountRequestBody = {
  *       "400":
  *         description: >
  *           Invalid request: a body that isn't valid JSON; a missing `accountId`
- *           or `files`; a file path that isn't project-relative (`..`, a
- *           leading `/`), or a file whose content isn't a string; an
+ *           or `files`; an `accountId` that isn't an account id or address; a
+ *           file path that isn't project-relative (`..`, a leading `/`), or a
+ *           file whose content isn't a string; an
  *           `entrypoint` that isn't a relative directory; a `Cargo.toml` at the
  *           entrypoint (a Rust project, no longer verified); no
  *           `miden-project.toml` there, or one that isn't valid TOML or has
@@ -137,6 +139,12 @@ router.post("/:networkId/verified-accounts", async (req, res) => {
   const { accountId, files, entrypoint, source } = req.body as VerifyAccountRequestBody;
   if (!accountId) {
     res.status(400).json({ error: "missing accountId" });
+    return;
+  }
+  // api-compile verifies against whichever kind of resource the id names, so
+  // the other kind's would be recorded here under its root.
+  if (typeof accountId !== "string" || !hasValidId({ kind: "account", accountId })) {
+    res.status(400).json({ error: "invalid accountId" });
     return;
   }
   const opened = openProject(files, entrypoint);
