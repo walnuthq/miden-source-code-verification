@@ -33,6 +33,7 @@ The networks served are Testnet (`mtst`, the default), Devnet (`mdev`) and Mainn
 - **Timings in the answer.** `POST /compile` answers with a `Server-Timing` header: how long, in ms, the build spent on `assemble`, `tools` (reading the package) and `cleanup`. The rest of the request time is the queue, the network and a container waking up.
 - **Nothing is left behind.** Each request's copy of the project and its package are deleted before it is answered. On `SIGTERM`, api-compile stops taking requests, finishes the ones in flight, then exits.
 - **Outages are reported as outages.** When api-compile is unreachable, busy or too slow, the registry answers `502`, `503` (keeping `Retry-After`) or `504`, instead of a `500`, or a `404` on the id-keyed reads. The web-verifier retries a `503` up to 3 times, showing a countdown, and the web-viewer shows a `502`–`504` as a temporary error rather than as "not verified".
+- **Verifications are limited per client.** The registry's two `POST` routes can answer `429` with `Retry-After`, before they read the body, once one client address has requested too many verifications ([ADR 0016](docs/adr/0016-rate-limiting-and-api-keys.md)). Reads and api-compile are not limited. The web-verifier shows the `429` and doesn't resend the request. See [Rate limiting](#rate-limiting) for the settings.
 - **"Not found" means not found.** `miden-import` and `miden-verifier` exit with `2` when the request can never succeed (the resource isn't on-chain or is private, the ID is invalid, the networks don't match, the package can't be read) and with `1` for anything a retry may fix (a node or RPC error, a store error). api-compile's `GET /:networkId/import/:resourceId` answers `404` only for exit `2`, and `502` for any other failure, including the tool timeout and a run that exited `0` without printing its result. `POST /verify` answers `400` and `502` for the same two cases. A transient failure therefore reaches registry clients as a `502`, not as a missing record.
 
 ### Debug info
@@ -228,6 +229,20 @@ The api-registry workflow applies pending Drizzle migrations (`apps/api-registry
 Until the deploy finishes, and for longer if it fails, the Worker still running is the previous version, on the new schema. So each migration must keep working with the code already deployed. Adding a table, or a column that is nullable or has a default, is safe. Renaming or dropping something takes two releases: first ship code that no longer uses it, then the migration that removes it.
 
 Generate migrations with `pnpm --filter miden-source-code-verification-api-registry db:generate` and commit them with the schema change. Don't change production with `db:push`: it bypasses the migration journal the workflow relies on.
+
+### Rate limiting
+
+The registry limits how many verifications one client address may request; an IPv6 address counts as its /64. A self-hosted registry has no limit until `VERIFY_RATE_LIMIT` is set:
+
+| Variable                           | Default | Meaning                                                      |
+| ---------------------------------- | ------- | ------------------------------------------------------------ |
+| `VERIFY_RATE_LIMIT`                | `0`     | Verifications per window and client address; `0` is no limit |
+| `VERIFY_RATE_LIMIT_WINDOW_SECONDS` | `60`    | The window                                                   |
+| `TRUST_PROXY_HOPS`                 | `0`     | How many reverse proxies stand in front of the registry      |
+
+Behind a reverse proxy, set `TRUST_PROXY_HOPS` with the limit: at `0` every client has the proxy's address, so all of them share one budget. Set higher than the real number, it lets a client forge its address. The count is in memory, so several registry processes each keep their own.
+
+On Cloudflare the limit is 30 per 60 seconds, set by the same two variables in `apps/api-registry-cloudflare/wrangler.jsonc`, and a Durable Object per address keeps the count. `TRUST_PROXY_HOPS` stays unset there. A Worker that calls the registry for its users passes each one's address as `x-real-ip`, which Cloudflare honours only within the same zone; otherwise its users share one budget with every other Worker.
 
 ### Cleaning up playground verifications
 

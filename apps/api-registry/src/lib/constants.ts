@@ -1,3 +1,16 @@
+// A setting that is a count. A typo stops the server: read as `NaN`, it would
+// turn a protection off without a word.
+const countFrom = (name: string, fallback: number, min = 0) => {
+  const value = process.env[name];
+  if (value === undefined || value === "") {
+    return fallback;
+  }
+  if (!/^\d+$/.test(value) || Number(value) < min) {
+    throw new Error(`${name} must be a whole number from ${min}, not "${value}"`);
+  }
+  return Number(value);
+};
+
 export const PORT = process.env.PORT ?? "8081";
 export const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS ?? "*";
 export const API_COMPILE_URL = process.env.API_COMPILE_URL ?? "http://localhost:8080";
@@ -20,3 +33,15 @@ export const MASP_STORAGE_DIR = process.env.MASP_STORAGE_DIR ?? ".masp";
 // Bearer token for the `/admin` routes (the playground cleanup). They answer
 // 404 when it's unset, so a deployment without it exposes none of them.
 export const ADMIN_TOKEN = process.env.ADMIN_TOKEN ?? "";
+// How many verifications one client address may request per window, answered
+// with a 429 past it (lib/rate-limit.ts). Unset or 0: no limit.
+export const VERIFY_RATE_LIMIT = countFrom("VERIFY_RATE_LIMIT", 0);
+export const VERIFY_RATE_LIMIT_WINDOW_SECONDS = countFrom(
+  "VERIFY_RATE_LIMIT_WINDOW_SECONDS",
+  60,
+  1,
+);
+// How many reverse proxies stand in front of the registry (Express's `trust
+// proxy`), which decides the client address. At 0 behind a proxy, every client
+// has the proxy's address; set too high, a client can forge its own.
+export const TRUST_PROXY_HOPS = countFrom("TRUST_PROXY_HOPS", 0);

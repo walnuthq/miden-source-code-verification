@@ -3,6 +3,10 @@ import { createApp } from "miden-source-code-verification-api-registry/app";
 import { createDb } from "miden-source-code-verification-api-registry/db";
 
 import { createR2MaspStore } from "./r2-masp-store";
+import { createDurableObjectRateLimiter, type VerificationCounter } from "./verification-counter";
+
+// The Durable Object class, which the Worker's entrypoint must export.
+export { VerificationCounter } from "./verification-counter";
 
 // Cloudflare Workers entrypoint: run the vendor-neutral Express app from
 // `miden-source-code-verification-api-registry` on top of the Workers Node-compat
@@ -15,11 +19,12 @@ import { createR2MaspStore } from "./r2-masp-store";
 // edge, so this stays cheap and avoids exhausting the origin database.
 const PORT = Number(process.env.PORT ?? "8081");
 
-// `env` (and therefore the Hyperdrive and R2 bindings) is only available per
-// request, not at module load. Capture them on first request — they are stable
-// for the lifetime of the isolate.
+// `env` (and therefore the Hyperdrive, R2 and Durable Object bindings) is only
+// available per request, not at module load. Capture them on first request —
+// they are stable for the lifetime of the isolate.
 let connectionString: string | undefined;
 let maspBucket: R2Bucket | undefined;
+let verificationCounters: DurableObjectNamespace<VerificationCounter> | undefined;
 
 const app = createApp({
   requestDbFactory: () => {
@@ -34,6 +39,12 @@ const app = createApp({
     }
     return maspBucket;
   }),
+  rateLimiter: createDurableObjectRateLimiter(() => {
+    if (!verificationCounters) {
+      throw new Error("Verification counters not initialized");
+    }
+    return verificationCounters;
+  }),
 });
 app.listen(PORT);
 
@@ -46,6 +57,7 @@ export default {
   fetch(request, env, ctx) {
     connectionString ??= env.HYPERDRIVE.connectionString;
     maspBucket ??= env.MASP_BUCKET;
+    verificationCounters ??= env.VERIFICATION_COUNTER;
     return fetchHandler(request, env, ctx);
   },
 } satisfies ExportedHandler<Env>;

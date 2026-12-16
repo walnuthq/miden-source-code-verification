@@ -69,6 +69,16 @@ describe("verifyResource", () => {
     });
   });
 
+  it("reports a 429 without sending the request again", async () => {
+    const fetch = registry(json({ error: "too many verifications, retry later" }, 429));
+    const { outcome, waits } = submit(ACCOUNT);
+    await expect(outcome).resolves.toEqual({
+      error: "Too many verifications from your network. Please try again in a minute.",
+    });
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(waits).toEqual([]);
+  });
+
   it("posts a note to the note collection, by noteId", async () => {
     const fetch = registry(json({ verified: false }));
     await expect(submit(NOTE).outcome).resolves.toEqual({ verified: false });
