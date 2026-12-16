@@ -31,7 +31,7 @@ const requireAdmin: RequestHandler = (req, res, next) => {
 router.use("/admin", requireAdmin);
 
 // Deletes the playground's verifications older than a day, and the packages
-// and artifacts only they used.
+// nothing references any more, with their artifacts.
 router.post("/admin/playground/cleanup", async (req, res) => {
   res.json(await cleanupPlaygroundResources({ maspStore: getMaspStore(req) }));
 });

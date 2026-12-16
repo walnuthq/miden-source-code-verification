@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 
 import { and, eq } from "drizzle-orm";
 import type { VerifyResponse } from "miden-source-code-verification-utils/api-compile";
@@ -15,6 +16,12 @@ import { findVerifiedRecordByRoot } from "../src/lib/verified-record.ts";
 import { type Resource, verifyResource } from "../src/lib/verify-resource.ts";
 import { createFsMaspStore, type MaspStore } from "../src/storage/masp-store.ts";
 import { fakeApiCompile, masmVerified } from "./fake-api-compile.ts";
+
+// Short enough to test, and long enough for the other tests' writes.
+vi.mock("../src/lib/constants.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/constants.ts")>()),
+  MASP_PUT_TIMEOUT_MS: 1000,
+}));
 
 // Runs the verification in-process, against the local database, with
 // api-compile faked: the only way to see what recording the same root twice
@@ -142,8 +149,7 @@ describe("verifyResource", () => {
   });
 
   it("records two accounts verified with the same new package at once", async () => {
-    // Both read no package before their transactions, so the second insert
-    // conflicts on the commitment and finds the first's row.
+    // The second insert conflicts on the commitment and finds the first's row.
     expect(
       await Promise.all([
         verifyBuilt(ACCOUNT, built(), `0x${"01".repeat(32)}`),
@@ -284,6 +290,103 @@ describe("verifyResource", () => {
       status: 409,
       message: "note already verified",
     });
+  });
+
+  // Renaming a project is enough: the commitment covers the package's name,
+  // and the script root doesn't.
+  const RENAMED = `0x${"dd".repeat(32)}`;
+
+  it("stores no artifact for a note already verified by another package", async () => {
+    const root = `0x${"01".repeat(32)}`;
+    await verifyBuilt(NOTE, built(), root);
+
+    const error = await verifyBuilt(NOTE, { ...built(), commitment: RENAMED }, root).catch(
+      (error) => error,
+    );
+
+    expect(error).toMatchObject({ status: 409, message: "note already verified" });
+    expect(await getPackage(RENAMED)).toBeUndefined();
+    expect(await maspStore.get(RENAMED)).toBeNull();
+    expect(await maspStore.get(COMMITMENT)).not.toBeNull();
+  });
+
+  it("stores one artifact for a note verified by two packages at once", async () => {
+    const root = `0x${"01".repeat(32)}`;
+
+    const results = await Promise.allSettled([
+      onOwnConnection(() => verifyBuilt(NOTE, built(), root)),
+      onOwnConnection(() => verifyBuilt(NOTE, { ...built(), commitment: RENAMED }, root)),
+    ]);
+
+    expect(results.filter(({ status }) => status === "fulfilled")).toMatchObject([{ value: true }]);
+    expect(results.find(({ status }) => status === "rejected")).toMatchObject({
+      reason: { status: 409, message: "note already verified" },
+    });
+    for (const commitment of [COMMITMENT, RENAMED]) {
+      const recorded = (await getPackage(commitment)) !== undefined;
+      expect((await maspStore.get(commitment)) !== null).toBe(recorded);
+    }
+  });
+
+  it("records nothing when the artifact can't be stored", async () => {
+    const root = `0x${"01".repeat(32)}`;
+    vi.spyOn(maspStore, "put").mockRejectedValueOnce(new Error("store unavailable"));
+
+    await expect(verifyBuilt(NOTE, built(), root)).rejects.toThrow("store unavailable");
+
+    expect(await getPackage(COMMITMENT)).toBeUndefined();
+    // A retry records it whole.
+    expect(await verifyBuilt(NOTE, built(), root)).toBe(true);
+    expect(await maspStore.get(COMMITMENT)).not.toBeNull();
+  });
+
+  it("leaves no artifact when recording fails after it is stored", async () => {
+    const root = `0x${"01".repeat(32)}`;
+    const { put } = maspStore;
+    vi.spyOn(maspStore, "put").mockImplementationOnce(async (commitment, masp) => {
+      await put(commitment, masp);
+      throw new Error("connection lost");
+    });
+
+    await expect(verifyBuilt(NOTE, built(), root)).rejects.toThrow("connection lost");
+
+    expect(await getPackage(COMMITMENT)).toBeUndefined();
+    expect(await maspStore.get(COMMITMENT)).toBeNull();
+  });
+
+  it("keeps the artifact when another verification stored it after the failed one", async () => {
+    const root = `0x${"01".repeat(32)}`;
+    const { put } = maspStore;
+    let other: Promise<boolean> | undefined;
+    vi.spyOn(maspStore, "put").mockImplementationOnce(async (commitment, masp) => {
+      await put(commitment, masp);
+      // Waits for this one to end, then records the package itself.
+      other = onOwnConnection(() => verifyBuilt(NOTE, built(), root));
+      await setTimeout(300);
+      throw new Error("connection lost");
+    });
+
+    await expect(onOwnConnection(() => verifyBuilt(NOTE, built(), root))).rejects.toThrow(
+      "connection lost",
+    );
+
+    expect(await other).toBe(true);
+    expect(await getPackage(COMMITMENT)).toBeDefined();
+    expect(await maspStore.get(COMMITMENT)).not.toBeNull();
+  });
+
+  it("gives up on an artifact whose write hangs", async () => {
+    const root = `0x${"01".repeat(32)}`;
+    vi.spyOn(maspStore, "put").mockReturnValueOnce(new Promise(() => {}));
+
+    await expect(verifyBuilt(NOTE, built(), root)).rejects.toThrow(
+      "storing the artifact timed out",
+    );
+
+    expect(await getPackage(COMMITMENT)).toBeUndefined();
+    // The connection is free again, and a retry records it whole.
+    expect(await verifyBuilt(NOTE, built(), root)).toBe(true);
+    expect(await maspStore.get(COMMITMENT)).not.toBeNull();
   });
 
   describe("a record the playground verified", () => {

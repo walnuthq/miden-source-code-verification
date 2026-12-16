@@ -53,9 +53,9 @@ export const packagesTable = pgTable(
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (table) => [
-    // One row per package. `verifyResource` reads then inserts, so without it
-    // two concurrent verifications of a new package would each create a row
-    // for the one artifact, keyed by commitment. It also backs every lookup
+    // One row per package, for its one artifact, keyed by commitment.
+    // `verifyResource` inserts on conflict do nothing, so a package verified
+    // again, at the same time or not, uses its row. It also backs every lookup
     // by commitment: `getPackage` and the artifact routes.
     uniqueIndex("packages_commitment_idx").on(table.commitment),
   ],

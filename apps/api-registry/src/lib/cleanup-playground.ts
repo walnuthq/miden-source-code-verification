@@ -8,15 +8,51 @@ import {
   verifiedNoteScriptTable,
 } from "../db/schema.ts";
 import type { MaspStore } from "../storage/masp-store.ts";
+import { lockForPackageDeletion, lockForRecordDeletion, type Transaction } from "./package-lock.ts";
 import { PLAYGROUND_SOURCE, PLAYGROUND_TTL_MS } from "./playground.ts";
 
 const unique = <T>(values: T[]) => [...new Set(values)];
 
+// The packages no verified account component or note references.
+const unreferenced = (tx: Transaction) =>
+  and(
+    notExists(
+      tx
+        .select({ id: verifiedAccountComponentTable.id })
+        .from(verifiedAccountComponentTable)
+        .where(eq(verifiedAccountComponentTable.packageId, packagesTable.id)),
+    ),
+    notExists(
+      tx
+        .select({ id: verifiedNoteScriptTable.id })
+        .from(verifiedNoteScriptTable)
+        .where(eq(verifiedNoteScriptTable.packageId, packagesTable.id)),
+    ),
+  );
+
+// Deletes a package with its artifact, unless a verification has used it
+// since it was listed. Returns whether it did. An artifact that can't be
+// deleted keeps its row, so the next cleanup finds it again.
+const deleteUnreferencedPackage = (maspStore: MaspStore, commitment: string) =>
+  db.transaction(async (tx) => {
+    await lockForPackageDeletion(tx, commitment);
+    const [deleted] = await tx
+      .delete(packagesTable)
+      .where(and(eq(packagesTable.commitment, commitment), unreferenced(tx)))
+      .returning({ id: packagesTable.id });
+    if (!deleted) {
+      return false;
+    }
+    await maspStore.delete(commitment);
+    return true;
+  });
+
 // Removes the playground's verified account components and notes older than
-// `PLAYGROUND_TTL_MS`, then what only they used: the account codes left
-// without a component, and the packages nothing references any more, along
-// with their artifacts. A package or account code another source also
-// verified stays.
+// `PLAYGROUND_TTL_MS`, then the account codes they leave without a component,
+// and every package nothing references any more, along with its artifact. Not
+// only the packages of the records it deletes: a playground note another
+// source took over with a different package left its own behind. A package or
+// account code another source also verified stays.
 export const cleanupPlaygroundResources = async ({
   maspStore,
   now = new Date(),
@@ -25,7 +61,8 @@ export const cleanupPlaygroundResources = async ({
   now?: Date;
 }) => {
   const cutoff = new Date(now.getTime() - PLAYGROUND_TTL_MS);
-  const deleted = await db.transaction(async (tx) => {
+  const { components, notes, accounts, unused } = await db.transaction(async (tx) => {
+    await lockForRecordDeletion(tx);
     const components = await tx
       .delete(verifiedAccountComponentTable)
       .where(
@@ -36,7 +73,6 @@ export const cleanupPlaygroundResources = async ({
       )
       .returning({
         verifiedAccountId: verifiedAccountComponentTable.verifiedAccountId,
-        packageId: verifiedAccountComponentTable.packageId,
       });
     const notes = await tx
       .delete(verifiedNoteScriptTable)
@@ -46,7 +82,7 @@ export const cleanupPlaygroundResources = async ({
           lt(verifiedNoteScriptTable.createdAt, cutoff),
         ),
       )
-      .returning({ packageId: verifiedNoteScriptTable.packageId });
+      .returning({ id: verifiedNoteScriptTable.id });
 
     const accountIds = unique(components.map((c) => c.verifiedAccountId));
     const accounts = accountIds.length
@@ -71,45 +107,28 @@ export const cleanupPlaygroundResources = async ({
           .returning({ id: verifiedAccountCodeTable.id })
       : [];
 
-    const packageIds = unique([...components, ...notes].map(({ packageId }) => packageId));
-    const packages = packageIds.length
-      ? await tx
-          .delete(packagesTable)
-          .where(
-            and(
-              inArray(packagesTable.id, packageIds),
-              notExists(
-                tx
-                  .select({ id: verifiedAccountComponentTable.id })
-                  .from(verifiedAccountComponentTable)
-                  .where(eq(verifiedAccountComponentTable.packageId, packagesTable.id)),
-              ),
-              notExists(
-                tx
-                  .select({ id: verifiedNoteScriptTable.id })
-                  .from(verifiedNoteScriptTable)
-                  .where(eq(verifiedNoteScriptTable.packageId, packagesTable.id)),
-              ),
-            ),
-          )
-          .returning({ commitment: packagesTable.commitment })
-      : [];
+    const packages = await tx
+      .select({ commitment: packagesTable.commitment })
+      .from(packagesTable)
+      .where(unreferenced(tx));
 
-    return { components, notes, accounts, packages };
+    return { components, notes, accounts, unused: packages };
   });
 
-  // Artifacts are keyed by commitment, one row per commitment, so a deleted
-  // row's artifact goes with it. Deleted after the rows, so a row never
-  // outlives its artifact.
-  for (const { commitment } of deleted.packages) {
-    await maspStore.delete(commitment);
+  // Each in its own transaction, which only holds up verifications of that
+  // package. A failure ends the cleanup; the next one resumes it.
+  let packages = 0;
+  for (const { commitment } of unused) {
+    if (await deleteUnreferencedPackage(maspStore, commitment)) {
+      packages += 1;
+    }
   }
 
   return {
-    verifiedAccountComponents: deleted.components.length,
-    verifiedAccounts: deleted.accounts.length,
-    verifiedNotes: deleted.notes.length,
-    packages: deleted.packages.length,
-    masps: deleted.packages.length,
+    verifiedAccountComponents: components.length,
+    verifiedAccounts: accounts.length,
+    verifiedNotes: notes.length,
+    packages,
+    masps: packages,
   };
 };
