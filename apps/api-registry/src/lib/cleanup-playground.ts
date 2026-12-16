@@ -8,15 +8,17 @@ import {
   verifiedNoteScriptTable,
 } from "../db/schema.ts";
 import type { MaspStore } from "../storage/masp-store.ts";
+import { deleteUnusedMasp, lockForDeletion } from "./package-lock.ts";
 import { PLAYGROUND_SOURCE, PLAYGROUND_TTL_MS } from "./playground.ts";
 
 const unique = <T>(values: T[]) => [...new Set(values)];
 
 // Removes the playground's verified account components and notes older than
-// `PLAYGROUND_TTL_MS`, then what only they used: the account codes left
-// without a component, and the packages nothing references any more, along
-// with their artifacts. A package or account code another source also
-// verified stays.
+// `PLAYGROUND_TTL_MS`, then the account codes they leave without a component,
+// and every package nothing references any more, along with its artifact. Not
+// only the packages of the records it deletes: a playground note another
+// source took over with a different package left its own behind. A package or
+// account code another source also verified stays.
 export const cleanupPlaygroundResources = async ({
   maspStore,
   now = new Date(),
@@ -26,6 +28,7 @@ export const cleanupPlaygroundResources = async ({
 }) => {
   const cutoff = new Date(now.getTime() - PLAYGROUND_TTL_MS);
   const deleted = await db.transaction(async (tx) => {
+    await lockForDeletion(tx);
     const components = await tx
       .delete(verifiedAccountComponentTable)
       .where(
@@ -36,7 +39,6 @@ export const cleanupPlaygroundResources = async ({
       )
       .returning({
         verifiedAccountId: verifiedAccountComponentTable.verifiedAccountId,
-        packageId: verifiedAccountComponentTable.packageId,
       });
     const notes = await tx
       .delete(verifiedNoteScriptTable)
@@ -46,7 +48,7 @@ export const cleanupPlaygroundResources = async ({
           lt(verifiedNoteScriptTable.createdAt, cutoff),
         ),
       )
-      .returning({ packageId: verifiedNoteScriptTable.packageId });
+      .returning({ id: verifiedNoteScriptTable.id });
 
     const accountIds = unique(components.map((c) => c.verifiedAccountId));
     const accounts = accountIds.length
@@ -71,38 +73,46 @@ export const cleanupPlaygroundResources = async ({
           .returning({ id: verifiedAccountCodeTable.id })
       : [];
 
-    const packageIds = unique([...components, ...notes].map(({ packageId }) => packageId));
-    const packages = packageIds.length
-      ? await tx
-          .delete(packagesTable)
-          .where(
-            and(
-              inArray(packagesTable.id, packageIds),
-              notExists(
-                tx
-                  .select({ id: verifiedAccountComponentTable.id })
-                  .from(verifiedAccountComponentTable)
-                  .where(eq(verifiedAccountComponentTable.packageId, packagesTable.id)),
-              ),
-              notExists(
-                tx
-                  .select({ id: verifiedNoteScriptTable.id })
-                  .from(verifiedNoteScriptTable)
-                  .where(eq(verifiedNoteScriptTable.packageId, packagesTable.id)),
-              ),
-            ),
-          )
-          .returning({ commitment: packagesTable.commitment })
-      : [];
+    const packages = await tx
+      .delete(packagesTable)
+      .where(
+        and(
+          notExists(
+            tx
+              .select({ id: verifiedAccountComponentTable.id })
+              .from(verifiedAccountComponentTable)
+              .where(eq(verifiedAccountComponentTable.packageId, packagesTable.id)),
+          ),
+          notExists(
+            tx
+              .select({ id: verifiedNoteScriptTable.id })
+              .from(verifiedNoteScriptTable)
+              .where(eq(verifiedNoteScriptTable.packageId, packagesTable.id)),
+          ),
+        ),
+      )
+      .returning({ commitment: packagesTable.commitment });
 
     return { components, notes, accounts, packages };
   });
 
-  // Artifacts are keyed by commitment, one row per commitment, so a deleted
-  // row's artifact goes with it. Deleted after the rows, so a row never
-  // outlives its artifact.
+  // Deleted after the rows, so a row never outlives its artifact. A package
+  // verified again since then keeps its own. With its row gone, the next
+  // cleanup wouldn't find an artifact this one left, so a failure doesn't stop
+  // the others.
+  let masps = 0;
+  const errors: unknown[] = [];
   for (const { commitment } of deleted.packages) {
-    await maspStore.delete(commitment);
+    try {
+      if (await deleteUnusedMasp(maspStore, commitment)) {
+        masps += 1;
+      }
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length > 0) {
+    throw errors[0];
   }
 
   return {
@@ -110,6 +120,6 @@ export const cleanupPlaygroundResources = async ({
     verifiedAccounts: deleted.accounts.length,
     verifiedNotes: deleted.notes.length,
     packages: deleted.packages.length,
-    masps: deleted.packages.length,
+    masps,
   };
 };

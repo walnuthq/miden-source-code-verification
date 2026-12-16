@@ -142,8 +142,7 @@ describe("verifyResource", () => {
   });
 
   it("records two accounts verified with the same new package at once", async () => {
-    // Both read no package before their transactions, so the second insert
-    // conflicts on the commitment and finds the first's row.
+    // The second insert conflicts on the commitment and finds the first's row.
     expect(
       await Promise.all([
         verifyBuilt(ACCOUNT, built(), `0x${"01".repeat(32)}`),
@@ -332,6 +331,20 @@ describe("verifyResource", () => {
     // A retry records it whole.
     expect(await verifyBuilt(NOTE, built(), root)).toBe(true);
     expect(await maspStore.get(COMMITMENT)).not.toBeNull();
+  });
+
+  it("leaves no artifact when recording fails after it is stored", async () => {
+    const root = `0x${"01".repeat(32)}`;
+    const { put } = maspStore;
+    vi.spyOn(maspStore, "put").mockImplementationOnce(async (commitment, masp) => {
+      await put(commitment, masp);
+      throw new Error("connection lost");
+    });
+
+    await expect(verifyBuilt(NOTE, built(), root)).rejects.toThrow("connection lost");
+
+    expect(await getPackage(COMMITMENT)).toBeUndefined();
+    expect(await maspStore.get(COMMITMENT)).toBeNull();
   });
 
   describe("a record the playground verified", () => {

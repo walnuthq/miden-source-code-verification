@@ -253,7 +253,7 @@ curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" \
   https://miden-source-code-verification-api-registry.walnut.dev/admin/playground/cleanup
 ```
 
-It deletes their verified account components and notes, then the account codes left with no component and the packages nothing references any more. Last come those packages' `.masp` files. A package or account code that another source also verified stays. A playground record that another source verifies again becomes that source's, so it stays too. It answers with the counts: `{ verifiedAccountComponents, verifiedAccounts, verifiedNotes, packages, masps }`.
+It deletes their verified account components and notes, then the account codes left with no component and every package nothing references any more, including one left when another source verified a playground note with a different package. Last come those packages' `.masp` files. A package or account code that another source also verified stays. A playground record that another source verifies again becomes that source's, so it stays too. Verifications wait while it deletes; it gives up with a `500` when one that is already running holds it back for more than 10 seconds. It answers with the counts: `{ verifiedAccountComponents, verifiedAccounts, verifiedNotes, packages, masps }`.
 
 ### Rust packages
 

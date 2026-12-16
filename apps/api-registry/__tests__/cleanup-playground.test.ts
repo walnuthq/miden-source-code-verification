@@ -1,10 +1,11 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import db from "../src/db/index.ts";
+import db, { createDb, dbScope } from "../src/db/index.ts";
 import {
   packagesTable,
   verifiedAccountCodeTable,
@@ -13,7 +14,9 @@ import {
 } from "../src/db/schema.ts";
 import { cleanupPlaygroundResources } from "../src/lib/cleanup-playground.ts";
 import { PLAYGROUND_SOURCE } from "../src/lib/playground.ts";
+import { verifyResource } from "../src/lib/verify-resource.ts";
 import { createFsMaspStore, type MaspStore } from "../src/storage/masp-store.ts";
+import { fakeApiCompile } from "./fake-api-compile.ts";
 
 // Runs the cleanup in-process, against the local database and an fs store.
 
@@ -83,6 +86,41 @@ const insertNote = (
     source,
     createdAt,
   });
+
+// Verifies an account of code `root` as another source, with the package
+// `commitment`. On its own connection, as each request is on Cloudflare: the
+// shared pool has one, which the cleanup uses.
+const verifyAccount = async (maspStore: MaspStore, root: string, commitment: string) => {
+  const own = createDb();
+  try {
+    return await dbScope.run(own, () =>
+      verifyResource({
+        networkId: "mtst",
+        resource: { kind: "account", accountId: "0x858c680a7a66d2916230cc8c2a6c98" },
+        project: { files: {}, entrypoint: ".", name: "counter" },
+        source: "miden-verify",
+        maspStore,
+        apiCompile: fakeApiCompile({
+          verify: async () => ({
+            verified: true,
+            masp: Buffer.from("release").toString("base64"),
+            commitment,
+            root,
+            kind: "account-component",
+            manifest: { exports: [], dependencies: [] },
+            readOnly: {},
+            callsForeign: {},
+            files: {},
+            diagnostics: [],
+            builtWith: "miden-assembly 0.36.6",
+          }),
+        }),
+      }),
+    );
+  } finally {
+    await own.$client.end();
+  }
+};
 
 const ids = async () => ({
   packages: (await db.select().from(packagesTable)).map((p) => p.commitment),
@@ -163,5 +201,101 @@ describe("cleanupPlaygroundResources", () => {
     expect(after.components).toBe(3);
     expect(after.notes).toEqual([hex("04")]);
     expect(await maspStore.get(hex("a2"))).not.toBeNull();
+  });
+
+  it("deletes a package left when another source took over its note", async () => {
+    const replaced = await insertPackage(maspStore, hex("a1"));
+    const current = await insertPackage(maspStore, hex("a2"));
+    // As the takeover leaves it: the note points at the other package.
+    await insertNote(hex("01"), current, "miden-verify", OLD);
+
+    const result = await cleanupPlaygroundResources({ maspStore, now: NOW });
+
+    expect(result).toMatchObject({ verifiedNotes: 0, packages: 1, masps: 1 });
+    expect((await ids()).packages).toEqual([current.commitment]);
+    expect(await maspStore.get(replaced.commitment)).toBeNull();
+    expect(await maspStore.get(current.commitment)).not.toBeNull();
+  });
+
+  it("keeps the artifact of a package verified again while it runs", async () => {
+    const oldPackage = await insertPackage(maspStore, hex("a1"));
+    await insertNote(hex("01"), oldPackage, PLAYGROUND_SOURCE, OLD);
+    // The verification starts once the rows are gone, and gets the time to
+    // finish before the artifact is deleted, unless the cleanup holds it back.
+    let verification: Promise<boolean> | undefined;
+    const slowStore: MaspStore = {
+      ...maspStore,
+      delete: async (commitment) => {
+        verification = verifyAccount(maspStore, hex("02"), hex("a1"));
+        await Promise.race([verification, setTimeout(500)]);
+        await maspStore.delete(commitment);
+      },
+    };
+
+    await cleanupPlaygroundResources({ maspStore: slowStore, now: NOW });
+
+    expect(await verification).toBe(true);
+    expect((await ids()).packages).toEqual([hex("a1")]);
+    expect(await maspStore.get(hex("a1"))).not.toBeNull();
+  });
+
+  it("keeps a component being verified into an account code it empties", async () => {
+    const account = await insertAccount(hex("01"));
+    const oldPackage = await insertPackage(maspStore, hex("a1"));
+    await insertComponent(account, oldPackage, PLAYGROUND_SOURCE, OLD);
+    // The verification has recorded its component, and commits only once the
+    // cleanup has had the time to run into it.
+    let onStoring = () => {};
+    const storing = new Promise<void>((resolve) => {
+      onStoring = resolve;
+    });
+    const slowStore: MaspStore = {
+      ...maspStore,
+      put: async (commitment, masp) => {
+        onStoring();
+        await setTimeout(500);
+        await maspStore.put(commitment, masp);
+      },
+    };
+    const verification = verifyAccount(slowStore, hex("01"), hex("a2"));
+    await storing;
+
+    await cleanupPlaygroundResources({ maspStore, now: NOW });
+
+    expect(await verification).toBe(true);
+    expect(await ids()).toEqual({
+      packages: [hex("a2")],
+      accounts: [hex("01")],
+      components: 1,
+      notes: [],
+    });
+  });
+
+  it("deletes the other artifacts when one can't be deleted", async () => {
+    for (const [script, commitment] of [
+      [hex("01"), hex("a1")],
+      [hex("02"), hex("a2")],
+    ] as const) {
+      await insertNote(script, await insertPackage(maspStore, commitment), PLAYGROUND_SOURCE, OLD);
+    }
+    let failed: string | undefined;
+    const failingStore: MaspStore = {
+      ...maspStore,
+      delete: async (commitment) => {
+        if (!failed) {
+          failed = commitment;
+          throw new Error("store unavailable");
+        }
+        await maspStore.delete(commitment);
+      },
+    };
+
+    await expect(cleanupPlaygroundResources({ maspStore: failingStore, now: NOW })).rejects.toThrow(
+      "store unavailable",
+    );
+
+    for (const commitment of [hex("a1"), hex("a2")]) {
+      expect((await maspStore.get(commitment)) !== null).toBe(commitment === failed);
+    }
   });
 });

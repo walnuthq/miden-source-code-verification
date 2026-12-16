@@ -4,8 +4,7 @@ import type { VerifyResponse } from "miden-source-code-verification-utils/api-co
 import { HttpError } from "miden-source-code-verification-utils/http-errors";
 import type { Project } from "miden-source-code-verification-utils/project";
 
-import db, { type Database } from "../db/index.ts";
-import { getPackage } from "../db/packages.ts";
+import db from "../db/index.ts";
 import {
   packagesTable,
   verifiedAccountCodeTable,
@@ -14,12 +13,11 @@ import {
 } from "../db/schema.ts";
 import type { MaspStore } from "../storage/masp-store.ts";
 import type { ApiCompile } from "./api-compile.ts";
+import { deleteUnusedMasp, lockForVerification, type Transaction } from "./package-lock.ts";
 import { PLAYGROUND_SOURCE } from "./playground.ts";
 
 // The on-chain resource a verification or a lookup is for, named by its id.
 export type Resource = { kind: "account"; accountId: string } | { kind: "note"; noteId: string };
-
-type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 // The conflict clause of a verified record's insert: a conflict is the root
 // verified before, or by a concurrent verification that committed first. A
@@ -51,10 +49,10 @@ const onConflictTakeOverPlayground = <TSet, TInsert>(
         setWhere: eq(sourceColumn, PLAYGROUND_SOURCE),
       });
 
-// The package's row: inserted, or found when a concurrent verification of the
-// same new package inserted it since the read outside the transaction. Only
-// a new one (`isNew`) needs its artifact stored: the other verification has
-// stored it, since its row is only visible once committed.
+// The package's row: inserted, or found when it exists, whether from an
+// earlier verification or a concurrent one. Only a new one (`isNew`) needs its
+// artifact stored: the other verification has stored it, since its row is only
+// visible once committed.
 const insertPackage = async (
   tx: Transaction,
   { name, entrypoint }: Project,
@@ -238,37 +236,46 @@ export const verifyResource = async ({
   }
   // The root the verifier read on chain, which the record is keyed on.
   const { commitment, root } = build;
-  const stored = await getPackage(commitment);
-  // The package and its record commit together: a verification is recorded
-  // whole or not at all.
-  await db.transaction(async (tx) => {
-    const { id: packageId, isNew } = stored
-      ? { id: stored.id, isNew: false }
-      : await insertPackage(tx, project, build);
-    if (resource.kind === "account") {
-      await insertAccountComponent(tx, {
-        networkId,
-        code: root,
-        packageId,
-        packageCommitment: commitment,
-        source,
-      });
-    } else {
-      await insertNote(tx, {
-        networkId,
-        script: root,
-        packageId,
-        packageCommitment: commitment,
-        source,
-      });
+  let artifactSent = false;
+  try {
+    // The package and its record commit together: a verification is recorded
+    // whole or not at all.
+    await db.transaction(async (tx) => {
+      await lockForVerification(tx);
+      const { id: packageId, isNew } = await insertPackage(tx, project, build);
+      if (resource.kind === "account") {
+        await insertAccountComponent(tx, {
+          networkId,
+          code: root,
+          packageId,
+          packageCommitment: commitment,
+          source,
+        });
+      } else {
+        await insertNote(tx, {
+          networkId,
+          script: root,
+          packageId,
+          packageCommitment: commitment,
+          source,
+        });
+      }
+      // Stored once the record is accepted, so a refused one leaves no
+      // artifact, and before the commit, so a package never exists without its
+      // own. The cost is a transaction open for the time of the write.
+      if (isNew) {
+        artifactSent = true;
+        await maspStore.put(commitment, Buffer.from(build.masp, "base64"));
+      }
+    });
+  } catch (error) {
+    // The write or the commit failed, maybe after the artifact was stored. If
+    // deleting it fails too, as when the database is down, it stays until a
+    // retry rewrites it: the error to answer is the first one.
+    if (artifactSent) {
+      await deleteUnusedMasp(maspStore, commitment).catch(() => {});
     }
-    // Stored once the record is accepted, so a refused one leaves no artifact,
-    // and before the commit, so a package never exists without its own. The
-    // cost is a transaction open for the time of the write. Keyed by
-    // commitment, so a retry after a failed commit rewrites the same object.
-    if (isNew) {
-      await maspStore.put(commitment, Buffer.from(build.masp, "base64"));
-    }
-  });
+    throw error;
+  }
   return true;
 };
