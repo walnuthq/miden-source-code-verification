@@ -24,6 +24,10 @@ export const API_COMPILE_IMPORT_TIMEOUT_MS = 120_000;
 // normally arrives first; this one is for an api-compile that stops answering
 // altogether.
 export const API_COMPILE_BUILD_TIMEOUT_MS = 150_000;
+// Storing a compiled package takes well under a second. A verification holds a
+// transaction open meanwhile, so past this it fails rather than keep its
+// connection and locks.
+export const MASP_PUT_TIMEOUT_MS = 30_000;
 export const DATABASE_URL =
   process.env.DATABASE_URL ??
   "postgres://miden-source-code-verification:miden_source_code_verification_dev_password@localhost:5432/miden-source-code-verification";

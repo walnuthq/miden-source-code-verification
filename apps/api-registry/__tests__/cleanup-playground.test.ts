@@ -277,8 +277,7 @@ describe("cleanupPlaygroundResources", () => {
       const oldPackage = await insertPackage(maspStore, commitment);
       await insertNote(commitment, oldPackage, PLAYGROUND_SOURCE, OLD);
     }
-    // While the first package is being deleted, the other one is verified:
-    // that waits for the first deletion, then runs before the second.
+    // The other package is verified while the first one is being deleted.
     let kept = "";
     let verification: Promise<boolean> | undefined;
     const slowStore: MaspStore = {
@@ -320,5 +319,63 @@ describe("cleanupPlaygroundResources", () => {
     });
     expect((await ids()).packages).toEqual([]);
     expect(await maspStore.get(hex("a1"))).toBeNull();
+  });
+
+  it("lets other packages be verified while a deletion hangs", async () => {
+    const oldPackage = await insertPackage(maspStore, hex("a1"));
+    await insertNote(hex("01"), oldPackage, PLAYGROUND_SOURCE, OLD);
+    let onDeleting = () => {};
+    const deleting = new Promise<void>((resolve) => {
+      onDeleting = resolve;
+    });
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const hungStore: MaspStore = {
+      ...maspStore,
+      delete: async (commitment) => {
+        onDeleting();
+        await released;
+        await maspStore.delete(commitment);
+      },
+    };
+    const cleanup = cleanupPlaygroundResources({ maspStore: hungStore, now: NOW });
+    await deleting;
+
+    const other = verifyAccount(maspStore, hex("02"), hex("a2"));
+    const same = verifyAccount(maspStore, hex("03"), hex("a1"));
+    const first = await Promise.race([
+      other.then(() => "other"),
+      same.then(() => "same"),
+      setTimeout(2000, "none"),
+    ]);
+    release();
+
+    expect(first).toBe("other");
+    // The same package's waits for the deletion, then stores it again.
+    expect(await same).toBe(true);
+    expect(await cleanup).toMatchObject({ packages: 1 });
+    expect((await ids()).packages.sort()).toEqual([hex("a1"), hex("a2")]);
+    expect(await maspStore.get(hex("a1"))).not.toBeNull();
+  });
+
+  it("has a package stored again when its deletion failed after the artifact's", async () => {
+    const oldPackage = await insertPackage(maspStore, hex("a1"));
+    await insertNote(hex("01"), oldPackage, PLAYGROUND_SOURCE, OLD);
+    const failingStore: MaspStore = {
+      ...maspStore,
+      delete: async (commitment) => {
+        await maspStore.delete(commitment);
+        throw new Error("connection lost");
+      },
+    };
+    await expect(cleanupPlaygroundResources({ maspStore: failingStore, now: NOW })).rejects.toThrow(
+      "connection lost",
+    );
+
+    expect(await verifyAccount(maspStore, hex("02"), hex("a1"))).toBe(true);
+
+    expect(await maspStore.get(hex("a1"))).not.toBeNull();
   });
 });

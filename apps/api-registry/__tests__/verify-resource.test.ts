@@ -17,6 +17,12 @@ import { type Resource, verifyResource } from "../src/lib/verify-resource.ts";
 import { createFsMaspStore, type MaspStore } from "../src/storage/masp-store.ts";
 import { fakeApiCompile, masmVerified } from "./fake-api-compile.ts";
 
+// Short enough to test, and long enough for the other tests' writes.
+vi.mock("../src/lib/constants.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/constants.ts")>()),
+  MASP_PUT_TIMEOUT_MS: 1000,
+}));
+
 // Runs the verification in-process, against the local database, with
 // api-compile faked: the only way to see what recording the same root twice
 // does. A
@@ -366,6 +372,20 @@ describe("verifyResource", () => {
 
     expect(await other).toBe(true);
     expect(await getPackage(COMMITMENT)).toBeDefined();
+    expect(await maspStore.get(COMMITMENT)).not.toBeNull();
+  });
+
+  it("gives up on an artifact whose write hangs", async () => {
+    const root = `0x${"01".repeat(32)}`;
+    vi.spyOn(maspStore, "put").mockReturnValueOnce(new Promise(() => {}));
+
+    await expect(verifyBuilt(NOTE, built(), root)).rejects.toThrow(
+      "storing the artifact timed out",
+    );
+
+    expect(await getPackage(COMMITMENT)).toBeUndefined();
+    // The connection is free again, and a retry records it whole.
+    expect(await verifyBuilt(NOTE, built(), root)).toBe(true);
     expect(await maspStore.get(COMMITMENT)).not.toBeNull();
   });
 

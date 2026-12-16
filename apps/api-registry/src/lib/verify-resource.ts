@@ -13,6 +13,7 @@ import {
 } from "../db/schema.ts";
 import type { MaspStore } from "../storage/masp-store.ts";
 import type { ApiCompile } from "./api-compile.ts";
+import { MASP_PUT_TIMEOUT_MS } from "./constants.ts";
 import { deleteUnusedMasp, lockForVerification, type Transaction } from "./package-lock.ts";
 import { PLAYGROUND_SOURCE } from "./playground.ts";
 
@@ -50,9 +51,9 @@ const onConflictTakeOverPlayground = <TSet, TInsert>(
       });
 
 // The package's row: inserted, or found when it exists, whether from an
-// earlier verification or a concurrent one. Only a new one (`isNew`) needs its
-// artifact stored: the other verification has stored it, since its row is only
-// visible once committed.
+// earlier verification or a concurrent one. One found
+// (not `isNew`) normally has its artifact: the verification that inserted it
+// stored that before its commit made the row visible.
 const insertPackage = async (
   tx: Transaction,
   { name, entrypoint }: Project,
@@ -196,6 +197,36 @@ const insertNote = async (
   }
 };
 
+class StoreTimeoutError extends Error {}
+
+// Makes sure the package's artifact is stored, or gives up on a store that
+// hangs. A package that already had a row normally has its artifact, which is
+// then left as it is: only a cleanup that failed after deleting it leaves the
+// row without one. The write isn't cancelled: one that ends later leaves a
+// file nothing references, which a retry rewrites.
+const storeMasp = async (
+  maspStore: MaspStore,
+  { commitment, masp, isNew }: { commitment: string; masp: Uint8Array; isNew: boolean },
+) => {
+  const store = async () => {
+    if (isNew || !(await maspStore.get(commitment))) {
+      await maspStore.put(commitment, masp);
+    }
+  };
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new StoreTimeoutError("storing the artifact timed out")),
+      MASP_PUT_TIMEOUT_MS,
+    );
+  });
+  try {
+    await Promise.race([store(), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 /**
  * Verifies that `project` compiles to the resource's package on `networkId`
  * and, when it does, records it: the package with its artifact, and the
@@ -241,7 +272,7 @@ export const verifyResource = async ({
     // The package and its record commit together: a verification is recorded
     // whole or not at all.
     await db.transaction(async (tx) => {
-      await lockForVerification(tx);
+      await lockForVerification(tx, commitment);
       const { id: packageId, isNew } = await insertPackage(tx, project, build);
       if (resource.kind === "account") {
         await insertAccountComponent(tx, {
@@ -263,17 +294,20 @@ export const verifyResource = async ({
       // Stored once the record is accepted, so a refused one leaves no
       // artifact, and before the commit, so a package never exists without its
       // own. The cost is a transaction open for the time of the write.
-      if (isNew) {
-        artifactSent = true;
-        await maspStore.put(commitment, Buffer.from(build.masp, "base64"));
-      }
+      artifactSent = true;
+      await storeMasp(maspStore, {
+        commitment,
+        masp: Buffer.from(build.masp, "base64"),
+        isNew,
+      });
     });
   } catch (error) {
     // The write or the commit failed, maybe after the artifact was stored. If
     // deleting it fails too, as when the database is down or the client's
     // disconnection closed its connection, it stays until a retry rewrites it:
-    // the error to answer is the first one.
-    if (artifactSent) {
+    // the error to answer is the first one. Not tried on a store that hangs,
+    // which would hang again.
+    if (artifactSent && !(error instanceof StoreTimeoutError)) {
       await deleteUnusedMasp(maspStore, commitment).catch(() => {});
     }
     throw error;
