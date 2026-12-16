@@ -8,9 +8,12 @@ import { VERIFY_RATE_LIMIT, VERIFY_RATE_LIMIT_WINDOW_SECONDS } from "./constants
 // How many verifications a client may request. It slows one that spams the
 // registry with records (docs/adr/0016-rate-limiting-and-api-keys.md).
 
+/** Whether a request is within the limit. */
+export type RateLimitOutcome = { ok: true } | { ok: false; retryAfterSeconds: number };
+
 /** Counts requests per key, and says when one is over its limit. */
 export type RateLimiter = {
-  take(key: string): Promise<{ ok: true } | { ok: false; retryAfterSeconds: number }>;
+  take(key: string): Promise<RateLimitOutcome>;
 };
 
 export class RateLimitedError extends HttpError {
@@ -21,7 +24,7 @@ export class RateLimitedError extends HttpError {
   }
 }
 
-type Limit = { limit: number; windowMs: number };
+type RateLimit = { max: number; windowMs: number };
 
 /** One client's count, until `end` (in ms since the epoch). */
 export type RateLimitWindow = { count: number; end: number };
@@ -32,12 +35,12 @@ export type RateLimitWindow = { count: number; end: number };
  */
 export const takeFromWindow = (
   window: RateLimitWindow | undefined,
-  { limit, windowMs }: Limit,
+  { max, windowMs }: RateLimit,
   now: number,
-): { window: RateLimitWindow; taken: Awaited<ReturnType<RateLimiter["take"]>> } => {
+): { window: RateLimitWindow; taken: RateLimitOutcome } => {
   const current =
     window !== undefined && now < window.end ? window : { count: 0, end: now + windowMs };
-  if (current.count >= limit) {
+  if (current.count >= max) {
     return {
       window: current,
       taken: { ok: false, retryAfterSeconds: Math.ceil((current.end - now) / 1000) },
@@ -53,7 +56,7 @@ export const takeFromWindow = (
 export const createMemoryRateLimiter = ({
   now = Date.now,
   ...limit
-}: Limit & { now?: () => number }): RateLimiter => {
+}: RateLimit & { now?: () => number }): RateLimiter => {
   const windows = new Map<string, RateLimitWindow>();
   let nextSweep = 0;
   return {
@@ -77,9 +80,9 @@ export const createMemoryRateLimiter = ({
 };
 
 /** The limit the environment sets, or none when `VERIFY_RATE_LIMIT` is 0. */
-export const verificationLimit: Limit | undefined =
+export const verificationLimit: RateLimit | undefined =
   VERIFY_RATE_LIMIT > 0
-    ? { limit: VERIFY_RATE_LIMIT, windowMs: VERIFY_RATE_LIMIT_WINDOW_SECONDS * 1000 }
+    ? { max: VERIFY_RATE_LIMIT, windowMs: VERIFY_RATE_LIMIT_WINDOW_SECONDS * 1000 }
     : undefined;
 
 /**

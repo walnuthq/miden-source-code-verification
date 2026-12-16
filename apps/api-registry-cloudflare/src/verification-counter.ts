@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import {
   type RateLimiter,
+  type RateLimitOutcome,
   type RateLimitWindow,
   takeFromWindow,
   verificationLimit,
@@ -13,7 +14,7 @@ const WINDOW = "window";
 // The window is in storage, since an object loses its memory after 10 idle
 // seconds, and a client that paused would get a new budget.
 export class VerificationCounter extends DurableObject<Env> {
-  async take(): ReturnType<RateLimiter["take"]> {
+  async take(): Promise<RateLimitOutcome> {
     if (verificationLimit === undefined) {
       return { ok: true };
     }

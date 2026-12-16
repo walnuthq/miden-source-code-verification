@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { VerificationCounter } from "../src/verification-counter";
+import { createDurableObjectRateLimiter, VerificationCounter } from "../src/verification-counter";
 
 // The limit is 30 per 60 seconds (vitest.config.ts).
 describe("VerificationCounter", () => {
@@ -61,8 +61,22 @@ describe("VerificationCounter", () => {
     await wake().take();
     vi.advanceTimersByTime(60_000);
     await wake().take();
+    storage.setAlarm.mockClear();
     await wake().alarm();
     expect(stored.size).toBe(1);
-    expect(storage.setAlarm).toHaveBeenLastCalledWith(1_120_000);
+    expect(storage.setAlarm).toHaveBeenCalledExactlyOnceWith(1_120_000);
+  });
+});
+
+describe("createDurableObjectRateLimiter", () => {
+  it("counts each key in an object of its own", async () => {
+    const getByName = vi.fn<(name: string) => { take: () => Promise<{ ok: boolean }> }>((name) => ({
+      take: async () => ({ ok: name === "203.0.113.7" }),
+    }));
+    const limiter = createDurableObjectRateLimiter(
+      () => ({ getByName }) as unknown as DurableObjectNamespace<VerificationCounter>,
+    );
+    expect(await limiter.take("203.0.113.7")).toEqual({ ok: true });
+    expect(await limiter.take("203.0.113.8")).toEqual({ ok: false });
   });
 });

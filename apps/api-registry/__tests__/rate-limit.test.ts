@@ -7,14 +7,14 @@ import { addressKey, createMemoryRateLimiter, type RateLimiter } from "../src/li
 import { fakeApiCompile, masmVerified } from "./fake-api-compile.ts";
 
 describe("createMemoryRateLimiter", () => {
-  const limiterAt = ({ limit }: { limit: number }) => {
+  const limiterAt = ({ max }: { max: number }) => {
     const clock = { time: 1_000 };
-    const limiter = createMemoryRateLimiter({ limit, windowMs: 60_000, now: () => clock.time });
+    const limiter = createMemoryRateLimiter({ max, windowMs: 60_000, now: () => clock.time });
     return { limiter, clock };
   };
 
-  it("allows `limit` takes in a window, then refuses with the time left", async () => {
-    const { limiter, clock } = limiterAt({ limit: 2 });
+  it("allows `max` takes in a window, then refuses with the time left", async () => {
+    const { limiter, clock } = limiterAt({ max: 2 });
     expect(await limiter.take("a")).toEqual({ ok: true });
     expect(await limiter.take("a")).toEqual({ ok: true });
     clock.time += 14_500;
@@ -22,7 +22,7 @@ describe("createMemoryRateLimiter", () => {
   });
 
   it("allows again in a new window", async () => {
-    const { limiter, clock } = limiterAt({ limit: 1 });
+    const { limiter, clock } = limiterAt({ max: 1 });
     await limiter.take("a");
     clock.time += 59_999;
     expect(await limiter.take("a")).toEqual({ ok: false, retryAfterSeconds: 1 });
@@ -31,7 +31,7 @@ describe("createMemoryRateLimiter", () => {
   });
 
   it("starts a key's window at its first take", async () => {
-    const { limiter, clock } = limiterAt({ limit: 1 });
+    const { limiter, clock } = limiterAt({ max: 1 });
     await limiter.take("a");
     clock.time += 50_000;
     await limiter.take("b");
@@ -41,7 +41,7 @@ describe("createMemoryRateLimiter", () => {
   });
 
   it("counts each key on its own", async () => {
-    const { limiter } = limiterAt({ limit: 1 });
+    const { limiter } = limiterAt({ max: 1 });
     await limiter.take("a");
     expect(await limiter.take("b")).toEqual({ ok: true });
     expect(await limiter.take("a")).toHaveProperty("ok", false);
