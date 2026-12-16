@@ -202,8 +202,8 @@ class StoreTimeoutError extends Error {}
 // Makes sure the package's artifact is stored, or gives up on a store that
 // hangs. A package that already had a row normally has its artifact, which is
 // then left as it is: only a cleanup that failed after deleting it leaves the
-// row without one. The write isn't cancelled: one that ends later leaves a
-// file nothing references, which a retry rewrites.
+// row without one. The write isn't cancelled: one that ends later stores
+// this package's artifact all the same, which a retry uses or rewrites.
 const storeMasp = async (
   maspStore: MaspStore,
   { commitment, masp, isNew }: { commitment: string; masp: Uint8Array; isNew: boolean },

@@ -15,7 +15,9 @@ export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 //
 // A package's lock: shared by its verifications, held alone while it and its
 // artifact are deleted. Until that deletion settles, nothing can store the
-// artifact again for it to remove.
+// artifact again for it to remove. So a deletion has no timeout: past one, it
+// could still remove an artifact stored since. Losing the database connection
+// during one leaves that risk.
 //
 // An arbitrary number: nothing else in this database takes an advisory lock.
 const LOCK = 24_185;

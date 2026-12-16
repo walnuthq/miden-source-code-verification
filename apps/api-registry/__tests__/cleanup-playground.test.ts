@@ -277,7 +277,15 @@ describe("cleanupPlaygroundResources", () => {
       const oldPackage = await insertPackage(maspStore, commitment);
       await insertNote(commitment, oldPackage, PLAYGROUND_SOURCE, OLD);
     }
-    // The other package is verified while the first one is being deleted.
+    // The other package is verified while the first one is being deleted, and
+    // commits only once its own deletion has had the time to start.
+    const slowToCommit: MaspStore = {
+      ...maspStore,
+      get: async (commitment) => {
+        await setTimeout(1000);
+        return maspStore.get(commitment);
+      },
+    };
     let kept = "";
     let verification: Promise<boolean> | undefined;
     const slowStore: MaspStore = {
@@ -285,7 +293,7 @@ describe("cleanupPlaygroundResources", () => {
       delete: async (commitment) => {
         if (!verification) {
           kept = commitments.find((other) => other !== commitment) ?? "";
-          verification = verifyAccount(maspStore, hex("02"), kept);
+          verification = verifyAccount(slowToCommit, hex("02"), kept);
           await setTimeout(500);
         }
         await maspStore.delete(commitment);
