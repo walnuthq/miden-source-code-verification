@@ -13,9 +13,10 @@ import {
 } from "./lib/constants.ts";
 import { hideQueryErrors } from "./lib/query-errors.ts";
 import {
-  createVerificationLimiter,
+  createMemoryRateLimiter,
   limitVerifications,
   type RateLimiter,
+  verificationLimit,
 } from "./lib/rate-limit.ts";
 import adminRouter from "./routes/admin.ts";
 import packagesRouterV1 from "./routes/v1/packages.ts";
@@ -463,7 +464,7 @@ export const createApp = ({
   requestDbFactory,
   maspStore,
   apiCompile,
-  rateLimiter = createVerificationLimiter(),
+  rateLimiter = verificationLimit && createMemoryRateLimiter(verificationLimit),
 }: CreateAppOptions = {}): Express => {
   const app = express();
   app.set("trust proxy", TRUST_PROXY_HOPS);

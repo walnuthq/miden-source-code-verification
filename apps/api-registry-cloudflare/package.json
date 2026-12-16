@@ -7,6 +7,7 @@
     "typecheck": "pnpm --filter miden-source-code-verification-api-registry... build && tsc --noEmit",
     "lint": "oxlint --deny-warnings && oxfmt --check",
     "format": "oxfmt && oxlint --fix",
+    "test": "vitest run",
     "cf:typegen": "wrangler types",
     "cf:dev": "pnpm --filter miden-source-code-verification-api-registry... build && wrangler dev --port 8081",
     "cf:deploy": "pnpm --filter miden-source-code-verification-api-registry... build && wrangler deploy"
@@ -17,6 +18,7 @@
   "devDependencies": {
     "@types/node": "26.6.12",
     "typescript": "7.0.2",
+    "vitest": "5.1.2",
     "wrangler": "4.173.1"
   }
 }

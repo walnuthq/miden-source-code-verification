@@ -21,48 +21,65 @@ export class RateLimitedError extends HttpError {
   }
 }
 
+type Limit = { limit: number; windowMs: number };
+
+/** One client's count, until `end` (in ms since the epoch). */
+export type RateLimitWindow = { count: number; end: number };
+
 /**
- * A {@link RateLimiter} that counts in this process's memory: `limit` takes per
- * key in each window of `windowMs`. Several processes, or Workers isolates,
- * each count on their own.
+ * Counts a request at `now` in `window`, the client's last one if it has any.
+ * Once that has ended, the request starts a new one. Returns the window to keep.
+ */
+export const takeFromWindow = (
+  window: RateLimitWindow | undefined,
+  { limit, windowMs }: Limit,
+  now: number,
+): { window: RateLimitWindow; taken: Awaited<ReturnType<RateLimiter["take"]>> } => {
+  const current =
+    window !== undefined && now < window.end ? window : { count: 0, end: now + windowMs };
+  if (current.count >= limit) {
+    return {
+      window: current,
+      taken: { ok: false, retryAfterSeconds: Math.ceil((current.end - now) / 1000) },
+    };
+  }
+  return { window: { ...current, count: current.count + 1 }, taken: { ok: true } };
+};
+
+/**
+ * A {@link RateLimiter} that counts in this process's memory. Several
+ * processes each count on their own.
  */
 export const createMemoryRateLimiter = ({
-  limit,
-  windowMs,
   now = Date.now,
-}: {
-  limit: number;
-  windowMs: number;
-  now?: () => number;
-}): RateLimiter => {
-  // One window for every key (so a client can spend two budgets around its end), so starting the next drops all the counts: the
-  // map never holds more than the keys seen within one window.
-  const counts = new Map<string, number>();
-  let windowEnd = Number.NEGATIVE_INFINITY;
+  ...limit
+}: Limit & { now?: () => number }): RateLimiter => {
+  const windows = new Map<string, RateLimitWindow>();
+  let nextSweep = 0;
   return {
     take: async (key) => {
       const time = now();
-      if (time >= windowEnd) {
-        counts.clear();
-        windowEnd = time + windowMs;
+      // Drops the ended windows once per `windowMs`, so the map doesn't grow
+      // with every client ever seen.
+      if (time >= nextSweep) {
+        for (const [other, { end }] of windows) {
+          if (time >= end) {
+            windows.delete(other);
+          }
+        }
+        nextSweep = time + limit.windowMs;
       }
-      const count = counts.get(key) ?? 0;
-      if (count >= limit) {
-        return { ok: false, retryAfterSeconds: Math.ceil((windowEnd - time) / 1000) };
-      }
-      counts.set(key, count + 1);
-      return { ok: true };
+      const { window, taken } = takeFromWindow(windows.get(key), limit, time);
+      windows.set(key, window);
+      return taken;
     },
   };
 };
 
-/** The in-memory limiter as `VERIFY_RATE_LIMIT` sets it, or none when it is 0. */
-export const createVerificationLimiter = () =>
+/** The limit the environment sets, or none when `VERIFY_RATE_LIMIT` is 0. */
+export const verificationLimit: Limit | undefined =
   VERIFY_RATE_LIMIT > 0
-    ? createMemoryRateLimiter({
-        limit: VERIFY_RATE_LIMIT,
-        windowMs: VERIFY_RATE_LIMIT_WINDOW_SECONDS * 1000,
-      })
+    ? { limit: VERIFY_RATE_LIMIT, windowMs: VERIFY_RATE_LIMIT_WINDOW_SECONDS * 1000 }
     : undefined;
 
 /**
@@ -95,14 +112,18 @@ export const addressKey = (address: string) => {
 
 /**
  * Refuses a request with a `RateLimitedError` once its client's address is over
- * the limit. On Cloudflare, `req.ip` is the `CF-Connecting-IP`.
+ * the limit. On Cloudflare, `req.ip` is the `CF-Connecting-IP`. A limiter that
+ * fails refuses nobody: the limit only slows spam, and isn't worth an outage.
  */
 export const limitVerifications =
   (rateLimiter: RateLimiter): RequestHandler =>
   async (req, _res, next) => {
     // Express has no address for a client that is already gone.
     if (req.ip !== undefined) {
-      const taken = await rateLimiter.take(addressKey(req.ip));
+      const taken = await rateLimiter.take(addressKey(req.ip)).catch((error: unknown) => {
+        console.error("The rate limiter failed, so a verification wasn't counted:", error);
+        return { ok: true } as const;
+      });
       if (!taken.ok) {
         throw new RateLimitedError(taken.retryAfterSeconds);
       }

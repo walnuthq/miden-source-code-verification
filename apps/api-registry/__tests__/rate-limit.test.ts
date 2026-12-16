@@ -30,6 +30,16 @@ describe("createMemoryRateLimiter", () => {
     expect(await limiter.take("a")).toEqual({ ok: true });
   });
 
+  it("starts a key's window at its first take", async () => {
+    const { limiter, clock } = limiterAt({ limit: 1 });
+    await limiter.take("a");
+    clock.time += 50_000;
+    await limiter.take("b");
+    clock.time += 10_000;
+    expect(await limiter.take("a")).toEqual({ ok: true });
+    expect(await limiter.take("b")).toEqual({ ok: false, retryAfterSeconds: 50 });
+  });
+
   it("counts each key on its own", async () => {
     const { limiter } = limiterAt({ limit: 1 });
     await limiter.take("a");
@@ -115,6 +125,17 @@ describe("the registry's rate limit", () => {
     const res = await app.get(`${path}/script/0xdeadbeef`);
     expect(res.status).toBe(400);
     expect(take).not.toHaveBeenCalled();
+  });
+
+  it("lets a verification through when the limiter fails", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const take = vi.fn<RateLimiter["take"]>().mockRejectedValue(new Error("unreachable"));
+    const { app, verify } = setUp({ rateLimiter: { take } });
+    const res = await app.post(path).send({ noteId: NOTE_ID, files });
+    expect(res.status).toBe(200);
+    expect(verify).toHaveBeenCalledOnce();
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
   });
 
   it("lets a client within its limit through", async () => {
