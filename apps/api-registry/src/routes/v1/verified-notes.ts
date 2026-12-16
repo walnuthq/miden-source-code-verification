@@ -5,11 +5,33 @@ import { hasValidId } from "miden-source-code-verification-utils/resource-id";
 import { abortOnClose } from "../../lib/abort-on-close.ts";
 import { getApiCompile } from "../../lib/api-compile.ts";
 import { parseRoot } from "../../lib/roots.ts";
-import { findVerifiedRecord, findVerifiedRecordByRoot } from "../../lib/verified-record.ts";
+import {
+  findVerifiedRecord,
+  findVerifiedRecordByRoot,
+  listVerifiedNotes,
+  parseCursor,
+} from "../../lib/verified-record.ts";
 import { verifyResource } from "../../lib/verify-resource.ts";
 import { getMaspStore } from "../../storage/masp-store.ts";
 
 const router: Router = Router();
+
+// The size of a page of the list: unless the client asks for another, and at
+// most.
+const DEFAULT_PAGE_SIZE = 20;
+const MAX_PAGE_SIZE = 100;
+
+// `limit` as a page size, or `undefined` when it isn't one.
+const parseLimit = (value: unknown) => {
+  if (value === undefined) {
+    return DEFAULT_PAGE_SIZE;
+  }
+  if (typeof value !== "string" || !/^[1-9]\d{0,2}$/.test(value)) {
+    return undefined;
+  }
+  const limit = Number(value);
+  return limit <= MAX_PAGE_SIZE ? limit : undefined;
+};
 
 type VerifyNoteRequestBody = {
   noteId?: unknown;
@@ -163,6 +185,118 @@ router.post("/:networkId/verified-notes", async (req, res) => {
     signal: abortOnClose(res),
   });
   res.json({ verified });
+});
+
+/**
+ * @openapi
+ * /v1/{networkId}/verified-notes:
+ *   get:
+ *     tags: [verified-notes]
+ *     summary: List the recently verified notes
+ *     description: >
+ *       Returns the notes verified on the given network, the most recently
+ *       verified first, a page at a time. A verified note is keyed on its
+ *       script root, not on a note, so an item has no `noteId`. The sources and
+ *       the manifest are not in the list: read them from
+ *       `/v1/{networkId}/verified-notes/script/{script}`. The Miden
+ *       Playground's records (`source: miden-playground`), deleted after a day,
+ *       are not listed. A network nothing was verified on answers an empty
+ *       page.
+ *     parameters:
+ *       - in: path
+ *         name: networkId
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Network identifier (e.g. `mtst`, `mdev`, `mm`).
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 100
+ *           default: 20
+ *         description: The most verified notes to return.
+ *       - in: query
+ *         name: cursor
+ *         schema:
+ *           type: string
+ *         description: >
+ *           The `nextCursor` of the previous page, as it was answered. Without
+ *           it, the list starts at the most recently verified note.
+ *     responses:
+ *       "200":
+ *         description: A page of verified notes.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 items:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       networkId:
+ *                         type: string
+ *                       script:
+ *                         type: string
+ *                         description: The note script root (32-byte hex).
+ *                       source:
+ *                         type: string
+ *                         description: >
+ *                           Who the verification says it comes from. Nothing
+ *                           authenticates it: show it as text.
+ *                       createdAt:
+ *                         type: string
+ *                         format: date-time
+ *                       package:
+ *                         type: object
+ *                         properties:
+ *                           name:
+ *                             type: string
+ *                           type:
+ *                             $ref: '#/components/schemas/PackageType'
+ *                           commitment:
+ *                             type: string
+ *                 nextCursor:
+ *                   type: [string, "null"]
+ *                   description: >
+ *                     The `cursor` of the next page, null on the last one.
+ *       "400":
+ *         description: >
+ *           `invalid limit` (not a whole number from 1 to 100) or `invalid
+ *           cursor` (not a `nextCursor` this endpoint answered).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 error:
+ *                   type: string
+ *       "500":
+ *         description: Retrieval failed.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 error:
+ *                   type: string
+ */
+router.get("/:networkId/verified-notes", async (req, res) => {
+  const limit = parseLimit(req.query.limit);
+  if (limit === undefined) {
+    res.status(400).json({ error: "invalid limit" });
+    return;
+  }
+  const after = req.query.cursor;
+  const cursor = typeof after === "string" ? parseCursor(after) : undefined;
+  if (after !== undefined && !cursor) {
+    res.status(400).json({ error: "invalid cursor" });
+    return;
+  }
+  res.json(await listVerifiedNotes({ networkId: req.params.networkId, limit, cursor }));
 });
 
 /**

@@ -1,3 +1,4 @@
+import { EmptyFilter } from "drizzle-orm/relations";
 import type { ImportedResource } from "miden-source-code-verification-utils/api-compile";
 import type {
   Package,
@@ -7,6 +8,8 @@ import type {
   VerifiedAccountComponent,
   VerifiedNote,
   VerifiedNoteById,
+  VerifiedNotePage,
+  VerifiedNoteSummary,
 } from "miden-source-code-verification-utils/api-registry";
 import { HttpError } from "miden-source-code-verification-utils/http-errors";
 import { hasValidId } from "miden-source-code-verification-utils/resource-id";
@@ -19,6 +22,7 @@ import type {
   verifiedNoteScriptTable,
 } from "../db/schema.ts";
 import { type ApiCompile, ApiCompileError } from "./api-compile.ts";
+import { PLAYGROUND_SOURCE } from "./playground.ts";
 import type { Resource } from "./verify-resource.ts";
 
 // The kind of a resource, which picks the table its verified record is in.
@@ -151,6 +155,100 @@ const readVerifiedNote = async (networkId: string, script: string): Promise<Veri
     throw notFound("note");
   }
   return toVerifiedNote(row);
+};
+
+// Where a page of a list ended: the creation time and id of its last record.
+// The time is to the microsecond, as Postgres stores it. A `Date` holds
+// milliseconds, so a cursor made from one would skip the records created
+// earlier in the same millisecond.
+type Cursor = { createdAt: string; id: string };
+
+const CURSOR_PATTERN =
+  /^([1-9]\d{3}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3})\d{3}_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+const encodeCursor = ({ createdAt, id }: Cursor) =>
+  Buffer.from(`${createdAt}_${id}`).toString("base64url");
+
+/**
+ * Reads back the `nextCursor` of a page. Returns `undefined` when the value
+ * isn't one, or names a time that doesn't exist, which Postgres would refuse.
+ */
+export const parseCursor = (value: string): Cursor | undefined => {
+  const decoded = Buffer.from(value, "base64url").toString();
+  const milliseconds = CURSOR_PATTERN.exec(decoded)?.[1];
+  if (milliseconds === undefined) {
+    return undefined;
+  }
+  const time = new Date(`${milliseconds}Z`);
+  if (Number.isNaN(time.getTime()) || time.toISOString() !== `${milliseconds}Z`) {
+    return undefined;
+  }
+  const [createdAt = "", id = ""] = decoded.split("_");
+  return { createdAt, id };
+};
+
+// The columns a list reads of a note and its package, and no more: a package's
+// sources and manifest are heavy.
+type NoteSummaryRow = Pick<NoteRow, "networkId" | "script" | "source" | "createdAt"> & {
+  package: Pick<PackageRow, "name" | "type" | "commitment">;
+};
+
+const toVerifiedNoteSummary = (row: NoteSummaryRow): VerifiedNoteSummary => ({
+  networkId: row.networkId,
+  script: row.script,
+  source: row.source,
+  createdAt: row.createdAt.toISOString(),
+  package: {
+    name: row.package.name,
+    type: row.package.type,
+    commitment: row.package.commitment,
+  },
+});
+
+/**
+ * A page of at most `limit` verified notes of `networkId`, the most recently
+ * verified first, from where `cursor` ended, or from the start without one.
+ * The Miden Playground's records are left out: cleanup deletes them after a
+ * day.
+ */
+export const listVerifiedNotes = async ({
+  networkId,
+  limit,
+  cursor,
+}: {
+  networkId: string;
+  limit: number;
+  cursor?: Cursor;
+}): Promise<VerifiedNotePage> => {
+  const rows = await db.query.verifiedNoteScriptTable.findMany({
+    columns: { id: true, networkId: true, script: true, source: true, createdAt: true },
+    extras: {
+      cursorCreatedAt: (table, { sql }) =>
+        sql<string>`to_char(${table.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+    },
+    with: { package: { columns: { name: true, type: true, commitment: true } } },
+    where: {
+      networkId,
+      source: { ne: PLAYGROUND_SOURCE },
+      // Compared as a row, so that an index on both columns finds the page.
+      RAW: cursor
+        ? (table, { sql }) =>
+            sql`(${table.createdAt}, ${table.id}) < (${cursor.createdAt}::timestamp, ${cursor.id}::uuid)`
+        : EmptyFilter,
+    },
+    orderBy: { createdAt: "desc", id: "desc" },
+    // One more than the page, to know whether another follows.
+    limit: limit + 1,
+  });
+  const page = rows.slice(0, limit);
+  const last = page.at(-1);
+  return {
+    items: page.map(toVerifiedNoteSummary),
+    nextCursor:
+      last && rows.length > limit
+        ? encodeCursor({ createdAt: last.cursorCreatedAt, id: last.id })
+        : null,
+  };
 };
 
 /**

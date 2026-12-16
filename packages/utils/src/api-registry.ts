@@ -91,6 +91,25 @@ export type VerifiedNote = {
 // through the note's on-chain script, with the id echoed back.
 export type VerifiedNoteById = VerifiedNote & { noteId: string };
 
+// A package as the lists name it: what tells it from another, without its
+// sources or anything read of the build.
+export type PackageSummary = Pick<Package, "name" | "type" | "commitment">;
+
+// One verified note of `GET /v1/{networkId}/verified-notes`: the record's key,
+// who verified it and when, and its package.
+export type VerifiedNoteSummary = Pick<
+  VerifiedNote,
+  "networkId" | "script" | "source" | "createdAt"
+> & { package: PackageSummary };
+
+// `GET /v1/{networkId}/verified-notes`: a page of the network's verified notes,
+// the most recently verified first.
+export type VerifiedNotePage = {
+  items: VerifiedNoteSummary[];
+  // The `cursor` of the next page, opaque. Null on the last page.
+  nextCursor: string | null;
+};
+
 // What the 404 of `GET /v1/{networkId}/verified-accounts/{accountId}` or
 // `…/verified-notes/{noteId}` adds to its `error` when the resource is
 // standard code, which is never verified: an account whose every procedure
