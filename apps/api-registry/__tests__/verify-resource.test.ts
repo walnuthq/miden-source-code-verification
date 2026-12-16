@@ -286,6 +286,54 @@ describe("verifyResource", () => {
     });
   });
 
+  // Renaming a project is enough: the commitment covers the package's name,
+  // and the script root doesn't.
+  const RENAMED = `0x${"dd".repeat(32)}`;
+
+  it("stores no artifact for a note already verified by another package", async () => {
+    const root = `0x${"01".repeat(32)}`;
+    await verifyBuilt(NOTE, built(), root);
+
+    const error = await verifyBuilt(NOTE, { ...built(), commitment: RENAMED }, root).catch(
+      (error) => error,
+    );
+
+    expect(error).toMatchObject({ status: 409, message: "note already verified" });
+    expect(await getPackage(RENAMED)).toBeUndefined();
+    expect(await maspStore.get(RENAMED)).toBeNull();
+    expect(await maspStore.get(COMMITMENT)).not.toBeNull();
+  });
+
+  it("stores one artifact for a note verified by two packages at once", async () => {
+    const root = `0x${"01".repeat(32)}`;
+
+    const results = await Promise.allSettled([
+      onOwnConnection(() => verifyBuilt(NOTE, built(), root)),
+      onOwnConnection(() => verifyBuilt(NOTE, { ...built(), commitment: RENAMED }, root)),
+    ]);
+
+    expect(results.filter(({ status }) => status === "fulfilled")).toMatchObject([{ value: true }]);
+    expect(results.find(({ status }) => status === "rejected")).toMatchObject({
+      reason: { status: 409, message: "note already verified" },
+    });
+    for (const commitment of [COMMITMENT, RENAMED]) {
+      const recorded = (await getPackage(commitment)) !== undefined;
+      expect((await maspStore.get(commitment)) !== null).toBe(recorded);
+    }
+  });
+
+  it("records nothing when the artifact can't be stored", async () => {
+    const root = `0x${"01".repeat(32)}`;
+    vi.spyOn(maspStore, "put").mockRejectedValueOnce(new Error("store unavailable"));
+
+    await expect(verifyBuilt(NOTE, built(), root)).rejects.toThrow("store unavailable");
+
+    expect(await getPackage(COMMITMENT)).toBeUndefined();
+    // A retry records it whole.
+    expect(await verifyBuilt(NOTE, built(), root)).toBe(true);
+    expect(await maspStore.get(COMMITMENT)).not.toBeNull();
+  });
+
   describe("a record the playground verified", () => {
     const root = `0x${"01".repeat(32)}`;
     // What the verification rejected with, to assert on.

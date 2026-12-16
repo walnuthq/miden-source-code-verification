@@ -52,7 +52,9 @@ const onConflictTakeOverPlayground = <TSet, TInsert>(
       });
 
 // The package's row: inserted, or found when a concurrent verification of the
-// same new package inserted it since the read outside the transaction.
+// same new package inserted it since the read outside the transaction. Only
+// a new one (`isNew`) needs its artifact stored: the other verification has
+// stored it, since its row is only visible once committed.
 const insertPackage = async (
   tx: Transaction,
   { name, entrypoint }: Project,
@@ -78,7 +80,7 @@ const insertPackage = async (
     .onConflictDoNothing({ target: packagesTable.commitment })
     .returning({ id: packagesTable.id });
   if (inserted) {
-    return inserted.id;
+    return { id: inserted.id, isNew: true };
   }
   const existing = await tx.query.packagesTable.findFirst({
     columns: { id: true },
@@ -87,7 +89,7 @@ const insertPackage = async (
   if (!existing) {
     throw new Error("insert package conflicted, but no row has its commitment");
   }
-  return existing.id;
+  return { id: existing.id, isNew: false };
 };
 
 // The account code's verified account: inserted, or found when it exists,
@@ -202,9 +204,9 @@ const insertNote = async (
  * verified account component or verified note keyed on the resource's root.
  * Returns whether it verified. Throws a 409 `HttpError` when the root is
  * already verified: for an account, by this very package, since an account
- * code is made of several; for a note, at all, since a note's script root is
- * its package's commitment. A record whose source is the playground's is
- * taken over by a verification from any other source instead.
+ * code is made of several; for a note, at all, since a note has one. A record
+ * whose source is the playground's is taken over by a verification from any
+ * other source instead.
  */
 export const verifyResource = async ({
   networkId,
@@ -237,16 +239,12 @@ export const verifyResource = async ({
   // The root the verifier read on chain, which the record is keyed on.
   const { commitment, root } = build;
   const stored = await getPackage(commitment);
-  if (!stored) {
-    // Stored before the rows, so a package never exists without its
-    // artifact. Keyed by commitment, so a retry after a failed transaction
-    // just rewrites the same object.
-    await maspStore.put(commitment, Buffer.from(build.masp, "base64"));
-  }
   // The package and its record commit together: a verification is recorded
   // whole or not at all.
   await db.transaction(async (tx) => {
-    const packageId = stored?.id ?? (await insertPackage(tx, project, build));
+    const { id: packageId, isNew } = stored
+      ? { id: stored.id, isNew: false }
+      : await insertPackage(tx, project, build);
     if (resource.kind === "account") {
       await insertAccountComponent(tx, {
         networkId,
@@ -263,6 +261,13 @@ export const verifyResource = async ({
         packageCommitment: commitment,
         source,
       });
+    }
+    // Stored once the record is accepted, so a refused one leaves no artifact,
+    // and before the commit, so a package never exists without its own. The
+    // cost is a transaction open for the time of the write. Keyed by
+    // commitment, so a retry after a failed commit rewrites the same object.
+    if (isNew) {
+      await maspStore.put(commitment, Buffer.from(build.masp, "base64"));
     }
   });
   return true;
