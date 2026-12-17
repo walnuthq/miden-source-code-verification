@@ -33,3 +33,18 @@ export default function Home({ loaderData }: Route.ComponentProps) {
     </main>
   );
 }
+
+// The lists report their own failures. What gets here is a page whose loader
+// didn't answer, such as a switch of network while the viewer can't be reached:
+// the form needs nothing from it.
+export function ErrorBoundary() {
+  return (
+    <main className="mx-auto flex w-full max-w-7xl flex-col items-center gap-10 px-4 py-10 sm:px-6">
+      <BrowseForm />
+      <p role="alert" className="text-center text-sm text-muted-foreground">
+        The recently verified accounts and notes could not be loaded right now. Please try again in
+        a minute.
+      </p>
+    </main>
+  );
+}

@@ -20,7 +20,7 @@ export type PackageSources = {
   commitment: string;
   procedures: PackageProcedure[];
   dependencies: PackageDependency[];
-  // When the package was verified against the resource, formatted in UTC.
+  // When the package was verified against the resource or the root, formatted in UTC.
   verifiedAt: string;
   // The client the verification was submitted from (e.g. `miden-verify`).
   source: string;

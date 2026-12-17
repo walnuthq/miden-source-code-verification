@@ -98,8 +98,6 @@ export function PackageHeader({
   return <DetailsList fields={fields} />;
 }
 
-// Saves the compiled package as `fileName`. A link rather than a button, as
-// the file is served by the web-viewer itself.
 // A plain link to the registry: its `Content-Disposition` makes the browser
 // save the file, under the package's name, rather than navigate to it.
 export function MaspDownloadButton({ href }: { href: string }) {
