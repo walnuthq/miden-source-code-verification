@@ -119,11 +119,12 @@ describe("the registry's rate limit", () => {
     }
   });
 
-  it("doesn't limit reads", async () => {
+  it("doesn't count a read as a verification", async () => {
     const take = refuse();
     const { app } = setUp({ rateLimiter: { take } });
-    const res = await app.get(`${path}/script/0xdeadbeef`);
-    expect(res.status).toBe(400);
+    for (const read of [`${path}/script/0xdeadbeef`, `${path}?limit=0`]) {
+      expect((await app.get(read)).status).toBe(400);
+    }
     expect(take).not.toHaveBeenCalled();
   });
 
@@ -160,5 +161,55 @@ describe("the registry's rate limit", () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ verified: false });
     expect(verify).toHaveBeenCalledOnce();
+  });
+});
+
+// In process and without a database: an invalid `limit` is refused before any
+// query, so it tells a read that was let through.
+describe("the registry's limit on reads of the lists", () => {
+  const lists = ["/v1/mtst/verified-accounts", "/v1/mtst/verified-notes"];
+  const refuse = () =>
+    vi.fn<RateLimiter["take"]>(async () => ({ ok: false, retryAfterSeconds: 42 }));
+  const setUp = (options: Parameters<typeof createApp>[0]) =>
+    request(createApp({ apiCompile: fakeApiCompile(), ...options }));
+
+  it.each(lists)("answers 429 with Retry-After: %s", async (list) => {
+    const res = await setUp({ readRateLimiter: { take: refuse() } })
+      .get(list)
+      .set("Origin", "https://example.com");
+    expect(res.status).toBe(429);
+    expect(res.body).toEqual({ error: "too many requests, retry later" });
+    expect(res.headers["retry-after"]).toBe("42");
+    // Nothing may keep the refusal.
+    expect(res.headers).not.toHaveProperty("cache-control");
+    expect(res.headers).toHaveProperty("access-control-allow-origin");
+  });
+
+  it("gives both lists one budget", async () => {
+    const limiter = createMemoryRateLimiter({ max: 2, windowMs: 60_000 });
+    const app = setUp({ readRateLimiter: limiter });
+    const statuses: number[] = [];
+    for (const list of [...lists, ...lists]) {
+      statuses.push((await app.get(`${list}?limit=0`)).status);
+    }
+    expect(statuses).toEqual([400, 400, 429, 429]);
+  });
+
+  it("limits no verification and no other read", async () => {
+    const take = refuse();
+    const app = setUp({ readRateLimiter: { take } });
+    for (const list of lists) {
+      expect((await app.post(list).send({})).status).toBe(400);
+      // Not an id, which is answered without a lookup.
+      expect((await app.get(`${list}/nonsense`)).status).toBe(404);
+    }
+    expect((await app.get("/v1/mtst/verified-accounts/code/0xdeadbeef")).status).toBe(400);
+    expect((await app.get("/v1/mtst/verified-notes/script/0xdeadbeef")).status).toBe(400);
+    expect((await app.get("/v1/mtst/packages/masp/nonsense")).status).toBe(400);
+    expect(take).not.toHaveBeenCalled();
+  });
+
+  it("refuses nothing when no limit is set", async () => {
+    expect((await setUp({}).get(`${lists[0]}?limit=0`)).status).toBe(400);
   });
 });

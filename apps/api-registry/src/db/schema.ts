@@ -1,4 +1,5 @@
 import {
+  index,
   jsonb,
   pgEnum,
   pgTable,
@@ -83,6 +84,13 @@ export const verifiedAccountCodeTable = pgTable(
     // A unique *index* rather than a bare constraint: it doubles as the index
     // for the `(networkId, code)` lookup both read routes perform.
     uniqueIndex("verified_accounts_code_network_id_code_idx").on(table.networkId, table.code),
+    // The list of a network's verified accounts, which reads it backwards:
+    // newest first, the id telling apart those of the same time.
+    index("verified_accounts_code_network_id_created_at_id_idx").on(
+      table.networkId,
+      table.createdAt,
+      table.id,
+    ),
   ],
 );
 
@@ -115,6 +123,9 @@ export const verifiedAccountComponentTable = pgTable(
       table.verifiedAccountId,
       table.packageCommitment,
     ),
+    // The accounts that use a package, and whether any does, for the
+    // playground cleanup.
+    index("verified_account_components_package_id_idx").on(table.packageId),
   ],
 );
 
@@ -141,5 +152,13 @@ export const verifiedNoteScriptTable = pgTable(
     // See the note on `verifiedAccountCodeTable`. Here a conflict on it is the
     // "note already verified" guard in `verifyResource`, concurrent or not.
     uniqueIndex("verified_notes_script_network_id_script_idx").on(table.networkId, table.script),
+    // The list of a network's verified notes: see `verifiedAccountCodeTable`.
+    index("verified_notes_script_network_id_created_at_id_idx").on(
+      table.networkId,
+      table.createdAt,
+      table.id,
+    ),
+    // See `verifiedAccountComponentTable`.
+    index("verified_notes_script_package_id_idx").on(table.packageId),
   ],
 );

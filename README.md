@@ -19,6 +19,13 @@ Verified results are keyed by the network plus the resource's on-chain **code** 
 
 That `(networkId, code)` pair is the registry's real key, so it's addressable directly: `GET /v1/{networkId}/verified-accounts/code/{code}` and `GET /v1/{networkId}/verified-notes/script/{script}` return a record with a single database query and no on-chain lookup. The id-keyed reads (`GET /v1/{networkId}/verified-accounts/{accountId}`, `GET /v1/{networkId}/verified-notes/{noteId}`) are convenience resolvers on top: they ask the Compilation API for the resource's code first, then serve the same record with the queried id echoed back. Callers that already know the code should use the code-keyed endpoints — one less API call per read.
 
+`GET /v1/{networkId}/verified-accounts` and `GET /v1/{networkId}/verified-notes` list a network's verified records, newest first, as `{ items, nextCursor }`:
+
+- `limit` is the page's size, from 1 to 100, 20 by default. `cursor` is the previous page's `nextCursor`, which is `null` on the last page. `package` is a package commitment, to list only the records that use that package. An invalid one answers `400`.
+- An item has the record's root, date and source, and its packages' names, types and commitments, without their sources. An account shows its first 16 components, each with its own source, and a `componentCount`.
+- The Miden Playground's records are never listed ([ADR 0017](docs/adr/0017-verified-records-are-listed-by-page.md)).
+- A page may be cached for a minute, and the lists have a [rate limit](#rate-limiting) of their own.
+
 The networks served are Testnet (`mtst`, the default), Devnet (`mdev`) and Mainnet (`mm`), each with its own client store in `miden-import` and `miden-verifier`. `mlcl` reaches a node on localhost and works only when api-compile runs on the host. Mainnet is currently Miden's invite-only **Partner Mainnet**, which will be reset before public mainnet. After the reset, `mm` code and script roots, and the MASPs, stay valid, but the account and note IDs verified there no longer exist on-chain, so lookups by ID fail. Reading Mainnet needs no invite code. Only account creation is gated, so most accounts verified there are network accounts.
 
 ### Compiling: queue, timeouts and diagnostics
@@ -33,7 +40,7 @@ The networks served are Testnet (`mtst`, the default), Devnet (`mdev`) and Mainn
 - **Timings in the answer.** `POST /compile` answers with a `Server-Timing` header: how long, in ms, the build spent on `assemble`, `tools` (reading the package) and `cleanup`. The rest of the request time is the queue, the network and a container waking up.
 - **Nothing is left behind.** Each request's copy of the project and its package are deleted before it is answered. On `SIGTERM`, api-compile stops taking requests, finishes the ones in flight, then exits.
 - **Outages are reported as outages.** When api-compile is unreachable, busy or too slow, the registry answers `502`, `503` (keeping `Retry-After`) or `504`, instead of a `500`, or a `404` on the id-keyed reads. The web-verifier retries a `503` up to 3 times, showing a countdown, and the web-viewer shows a `502`–`504` as a temporary error rather than as "not verified".
-- **Verifications are limited per client.** The registry's two `POST` routes can answer `429` with `Retry-After`, before they read the body, once one client address has requested too many verifications ([ADR 0016](docs/adr/0016-rate-limiting-and-api-keys.md)). Reads and api-compile are not limited. The web-verifier shows the `429` and doesn't resend the request. See [Rate limiting](#rate-limiting) for the settings.
+- **Verifications are limited per client.** The registry's two `POST` routes can answer `429` with `Retry-After`, before they read the body, once one client address has requested too many verifications ([ADR 0016](docs/adr/0016-rate-limiting-and-api-keys.md)). The two lists have a separate limit ([ADR 0017](docs/adr/0017-verified-records-are-listed-by-page.md)). Other reads and api-compile are not limited. The web-verifier shows the `429` and doesn't resend the request. See [Rate limiting](#rate-limiting) for the settings.
 - **"Not found" means not found.** `miden-import` and `miden-verifier` exit with `2` when the request can never succeed (the resource isn't on-chain or is private, the ID is invalid, the networks don't match, the package can't be read) and with `1` for anything a retry may fix (a node or RPC error, a store error). api-compile's `GET /:networkId/import/:resourceId` answers `404` only for exit `2`, and `502` for any other failure, including the tool timeout and a run that exited `0` without printing its result. `POST /verify` answers `400` and `502` for the same two cases. A transient failure therefore reaches registry clients as a `502`, not as a missing record.
 
 ### Debug info
@@ -232,17 +239,19 @@ Generate migrations with `pnpm --filter miden-source-code-verification-api-regis
 
 ### Rate limiting
 
-The registry limits how many verifications one client address may request; an IPv6 address counts as its /64. A self-hosted registry has no limit until `VERIFY_RATE_LIMIT` is set:
+The registry limits how many verifications one client address may request, and, counted separately, how many pages of the lists it may read; an IPv6 address counts as its /64. The other reads have no limit. A self-hosted registry has neither limit until `VERIFY_RATE_LIMIT` or `READ_RATE_LIMIT` is set:
 
-| Variable                           | Default | Meaning                                                      |
-| ---------------------------------- | ------- | ------------------------------------------------------------ |
-| `VERIFY_RATE_LIMIT`                | `0`     | Verifications per window and client address; `0` is no limit |
-| `VERIFY_RATE_LIMIT_WINDOW_SECONDS` | `60`    | The window                                                   |
-| `TRUST_PROXY_HOPS`                 | `0`     | How many reverse proxies stand in front of the registry      |
+| Variable                           | Default | Meaning                                                           |
+| ---------------------------------- | ------- | ----------------------------------------------------------------- |
+| `VERIFY_RATE_LIMIT`                | `0`     | Verifications per window and client address; `0` is no limit      |
+| `VERIFY_RATE_LIMIT_WINDOW_SECONDS` | `60`    | The window                                                        |
+| `READ_RATE_LIMIT`                  | `0`     | Pages of the lists per window and client address; `0` is no limit |
+| `READ_RATE_LIMIT_WINDOW_SECONDS`   | `60`    | The window                                                        |
+| `TRUST_PROXY_HOPS`                 | `0`     | How many reverse proxies stand in front of the registry           |
 
-Behind a reverse proxy, set `TRUST_PROXY_HOPS` with the limit: at `0` every client has the proxy's address, so all of them share one budget. Set higher than the real number, it lets a client forge its address. The count is in memory, so several registry processes each keep their own.
+Behind a reverse proxy, set `TRUST_PROXY_HOPS` with the limits: at `0` every client has the proxy's address, so all of them share one budget. Set higher than the real number, it lets a client forge its address. The count is in memory, so several registry processes each keep their own.
 
-On Cloudflare the limit is 30 per 60 seconds, set by the same two variables in `apps/api-registry-cloudflare/wrangler.jsonc`, and a Durable Object per address keeps the count. `TRUST_PROXY_HOPS` stays unset there. A Worker that calls the registry for its users passes each one's address as `x-real-ip`, which Cloudflare honours only within the same zone; otherwise its users share one budget with every other Worker.
+On Cloudflare the limits are 30 verifications and 60 pages per 60 seconds, set by the same variables in `apps/api-registry-cloudflare/wrangler.jsonc`, and a Durable Object per address and limit keeps the count. `TRUST_PROXY_HOPS` stays unset there. A Worker that calls the registry for its users passes each one's address as `x-real-ip`, which Cloudflare honours only within the same zone; otherwise its users share one budget with every other Worker.
 
 ### Cleaning up playground verifications
 

@@ -76,10 +76,13 @@ services:
       - MASP_STORAGE_DIR=/data/masp
       # Enables the `/admin` routes (the playground cleanup) for local runs.
       - ADMIN_TOKEN=dev-admin-token
-      # The verification limit (README "Rate limiting"), passed on from the
-      # shell. Unset, there is none, which the test suites need.
+      # The limits on verifications and on reads of the lists (README "Rate
+      # limiting"), passed on from the shell. Unset, there are none, which the
+      # test suites need.
       - VERIFY_RATE_LIMIT
       - VERIFY_RATE_LIMIT_WINDOW_SECONDS
+      - READ_RATE_LIMIT
+      - READ_RATE_LIMIT_WINDOW_SECONDS
       - TRUST_PROXY_HOPS
     # Compiled packages (.masp) live outside Postgres; keep them across restarts.
     volumes:

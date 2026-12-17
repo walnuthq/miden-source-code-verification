@@ -1,24 +1,31 @@
+import { and, eq, ne } from "drizzle-orm";
+import { EmptyFilter } from "drizzle-orm/relations";
 import type { ImportedResource } from "miden-source-code-verification-utils/api-compile";
 import type {
   Package,
+  PackageSummary,
   StandardResource,
   VerifiedAccount,
   VerifiedAccountById,
   VerifiedAccountComponent,
+  VerifiedAccountPage,
   VerifiedNote,
   VerifiedNoteById,
+  VerifiedNotePage,
 } from "miden-source-code-verification-utils/api-registry";
 import { HttpError } from "miden-source-code-verification-utils/http-errors";
 import { hasValidId } from "miden-source-code-verification-utils/resource-id";
 
 import db from "../db/index.ts";
-import type {
-  packagesTable,
-  verifiedAccountCodeTable,
+import {
+  type packagesTable,
+  type verifiedAccountCodeTable,
   verifiedAccountComponentTable,
-  verifiedNoteScriptTable,
+  type verifiedNoteScriptTable,
 } from "../db/schema.ts";
 import { type ApiCompile, ApiCompileError } from "./api-compile.ts";
+import { cursorCreatedAt, isAfter, type PageRequest, toPage } from "./page.ts";
+import { PLAYGROUND_SOURCE } from "./playground.ts";
 import type { Resource } from "./verify-resource.ts";
 
 // The kind of a resource, which picks the table its verified record is in.
@@ -151,6 +158,130 @@ const readVerifiedNote = async (networkId: string, script: string): Promise<Veri
     throw notFound("note");
   }
   return toVerifiedNote(row);
+};
+
+// The columns a list reads of a package, and no more: its sources and manifest
+// are heavy.
+const PACKAGE_SUMMARY_COLUMNS = { name: true, type: true, commitment: true } as const;
+
+const toPackageSummary = ({
+  name,
+  type,
+  commitment,
+}: Pick<PackageRow, keyof typeof PACKAGE_SUMMARY_COLUMNS>): PackageSummary => ({
+  name,
+  type,
+  commitment,
+});
+
+// A record of any source but the Miden Playground, whose records are never
+// listed: cleanup deletes them after a day.
+const LISTED_SOURCE = { ne: PLAYGROUND_SOURCE } as const;
+
+// What a list's `package` narrows it to: nothing without one, and `undefined`
+// for a package the registry doesn't have, which no record uses.
+const packageFilter = async (
+  commitment: string | undefined,
+): Promise<{ packageId?: string } | undefined> => {
+  if (commitment === undefined) {
+    return {};
+  }
+  const row = await db.query.packagesTable.findFirst({
+    columns: { id: true },
+    where: { commitment },
+  });
+  return row && { packageId: row.id };
+};
+
+/** A page of the verified notes of `networkId`, newest first. */
+export const listVerifiedNotes = async (
+  networkId: string,
+  { limit, cursor, packageCommitment }: PageRequest,
+): Promise<VerifiedNotePage> => {
+  const usesPackage = await packageFilter(packageCommitment);
+  if (!usesPackage) {
+    return { items: [], nextCursor: null };
+  }
+  const rows = await db.query.verifiedNoteScriptTable.findMany({
+    columns: { id: true, networkId: true, script: true, source: true, createdAt: true },
+    extras: { cursorCreatedAt },
+    with: { package: { columns: PACKAGE_SUMMARY_COLUMNS } },
+    where: {
+      networkId,
+      source: LISTED_SOURCE,
+      ...usesPackage,
+      RAW: cursor ? isAfter(cursor) : EmptyFilter,
+    },
+    orderBy: { createdAt: "desc", id: "desc" },
+    limit: limit + 1,
+  });
+  return toPage(rows, limit, (row) => ({
+    networkId: row.networkId,
+    script: row.script,
+    source: row.source,
+    createdAt: row.createdAt.toISOString(),
+    package: toPackageSummary(row.package),
+  }));
+};
+
+// How many components a listed account shows. An account can gain one for
+// every new package name, so their number has no bound.
+const MAX_LISTED_COMPONENTS = 16;
+
+/**
+ * A page of the verified accounts of `networkId`, newest first: those with a
+ * component that isn't the Playground's, and that uses the package when one is
+ * given. Each is listed with its other components too.
+ */
+export const listVerifiedAccounts = async (
+  networkId: string,
+  { limit, cursor, packageCommitment }: PageRequest,
+): Promise<VerifiedAccountPage> => {
+  const usesPackage = await packageFilter(packageCommitment);
+  if (!usesPackage) {
+    return { items: [], nextCursor: null };
+  }
+  const rows = await db.query.verifiedAccountCodeTable.findMany({
+    columns: { id: true, networkId: true, code: true, createdAt: true },
+    extras: {
+      cursorCreatedAt,
+      componentCount: (table) =>
+        db.$count(
+          verifiedAccountComponentTable,
+          and(
+            eq(verifiedAccountComponentTable.verifiedAccountId, table.id),
+            ne(verifiedAccountComponentTable.source, PLAYGROUND_SOURCE),
+          ),
+        ),
+    },
+    with: {
+      verifiedAccountComponents: {
+        columns: { source: true, createdAt: true },
+        with: { package: { columns: PACKAGE_SUMMARY_COLUMNS } },
+        where: { source: LISTED_SOURCE },
+        orderBy: { createdAt: "asc", id: "asc" },
+        limit: MAX_LISTED_COMPONENTS,
+      },
+    },
+    where: {
+      networkId,
+      verifiedAccountComponents: { source: LISTED_SOURCE, ...usesPackage },
+      RAW: cursor ? isAfter(cursor) : EmptyFilter,
+    },
+    orderBy: { createdAt: "desc", id: "desc" },
+    limit: limit + 1,
+  });
+  return toPage(rows, limit, (row) => ({
+    networkId: row.networkId,
+    code: row.code,
+    createdAt: row.createdAt.toISOString(),
+    componentCount: row.componentCount,
+    components: row.verifiedAccountComponents.map((component) => ({
+      source: component.source,
+      createdAt: component.createdAt.toISOString(),
+      package: toPackageSummary(component.package),
+    })),
+  }));
 };
 
 /**

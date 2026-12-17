@@ -4,8 +4,13 @@ import { hasValidId } from "miden-source-code-verification-utils/resource-id";
 
 import { abortOnClose } from "../../lib/abort-on-close.ts";
 import { getApiCompile } from "../../lib/api-compile.ts";
+import { LIST_CACHE_CONTROL, parsePageRequest } from "../../lib/page.ts";
 import { parseRoot } from "../../lib/roots.ts";
-import { findVerifiedRecord, findVerifiedRecordByRoot } from "../../lib/verified-record.ts";
+import {
+  findVerifiedRecord,
+  findVerifiedRecordByRoot,
+  listVerifiedNotes,
+} from "../../lib/verified-record.ts";
 import { verifyResource } from "../../lib/verify-resource.ts";
 import { getMaspStore } from "../../storage/masp-store.ts";
 
@@ -163,6 +168,73 @@ router.post("/:networkId/verified-notes", async (req, res) => {
     signal: abortOnClose(res),
   });
   res.json({ verified });
+});
+
+/**
+ * @openapi
+ * /v1/{networkId}/verified-notes:
+ *   get:
+ *     tags: [verified-notes]
+ *     summary: List the recently verified notes
+ *     description: >
+ *       Returns the notes verified on the given network, newest first, a page
+ *       at a time. A verified note is keyed on its script root, not on a note,
+ *       so an item has no `noteId`. Its package's sources and manifest are not
+ *       in the list: read them from
+ *       `/v1/{networkId}/verified-notes/script/{script}`. The Miden
+ *       Playground's records (`source: miden-playground`), deleted after a
+ *       day, are never listed.
+ *       A network or a package with no verified note answers an empty page.
+ *     parameters:
+ *       - in: path
+ *         name: networkId
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Network identifier (e.g. `mtst`, `mdev`, `mm`).
+ *       - $ref: '#/components/parameters/PageLimit'
+ *       - $ref: '#/components/parameters/PageCursor'
+ *       - $ref: '#/components/parameters/PagePackage'
+ *     responses:
+ *       "200":
+ *         description: >
+ *           A page of verified notes, which may be cached for a minute.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/VerifiedNotePage'
+ *       "400":
+ *         description: >
+ *           `invalid limit` (not a whole number from 1 to 100), `invalid cursor`
+ *           (not a page's `nextCursor`) or `invalid package commitment`. A
+ *           parameter sent twice is invalid.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 error:
+ *                   type: string
+ *       "429":
+ *         $ref: '#/components/responses/ReadRateLimited'
+ *       "500":
+ *         description: Retrieval failed.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 error:
+ *                   type: string
+ */
+router.get("/:networkId/verified-notes", async (req, res) => {
+  const parsed = parsePageRequest(req.query);
+  if ("error" in parsed) {
+    res.status(400).json({ error: parsed.error });
+    return;
+  }
+  const page = await listVerifiedNotes(req.params.networkId, parsed.request);
+  res.set("Cache-Control", LIST_CACHE_CONTROL).json(page);
 });
 
 /**

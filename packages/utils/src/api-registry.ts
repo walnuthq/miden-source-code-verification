@@ -91,6 +91,41 @@ export type VerifiedNote = {
 // through the note's on-chain script, with the id echoed back.
 export type VerifiedNoteById = VerifiedNote & { noteId: string };
 
+// A package as the lists name it: what tells it from another, without its
+// sources or anything read of the build.
+export type PackageSummary = Pick<Package, "name" | "type" | "commitment">;
+
+// One verified note of `GET /v1/{networkId}/verified-notes`: the record's key,
+// who verified it and when, and its package.
+export type VerifiedNoteSummary = Pick<
+  VerifiedNote,
+  "networkId" | "script" | "source" | "createdAt"
+> & { package: PackageSummary };
+
+// One verified account of `GET /v1/{networkId}/verified-accounts`: the record's
+// key, when its first component was verified, and its components. The Miden
+// Playground's are neither listed nor counted.
+export type VerifiedAccountSummary = Pick<VerifiedAccount, "networkId" | "code" | "createdAt"> & {
+  componentCount: number;
+  // The first 16, the earliest verified first.
+  components: (Pick<VerifiedAccountComponent, "source" | "createdAt"> & {
+    package: PackageSummary;
+  })[];
+};
+
+// A page of a list, newest first.
+export type Page<T> = {
+  items: T[];
+  // The `cursor` of the next page, opaque. Null on the last page.
+  nextCursor: string | null;
+};
+
+// `GET /v1/{networkId}/verified-notes`.
+export type VerifiedNotePage = Page<VerifiedNoteSummary>;
+
+// `GET /v1/{networkId}/verified-accounts`.
+export type VerifiedAccountPage = Page<VerifiedAccountSummary>;
+
 // What the 404 of `GET /v1/{networkId}/verified-accounts/{accountId}` or
 // `…/verified-notes/{noteId}` adds to its `error` when the resource is
 // standard code, which is never verified: an account whose every procedure

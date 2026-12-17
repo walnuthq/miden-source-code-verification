@@ -241,8 +241,11 @@ Replace "any non-200 means error" logic with proper status handling:
   components or `null`). On the id-keyed lookups this also covers "the id could
   not be resolved on-chain": an unknown or malformed id, or an account or note
   the node does not return.
-- `400` → bad request. On reads this only comes from the code/script-keyed
-  lookups, when the value isn't a 32-byte hex root.
+- `400` → bad request. On reads this comes from the code/script-keyed lookups,
+  when the value isn't a 32-byte hex root, and from the lists of verified
+  accounts and notes, for an invalid query parameter.
+- `429` → too many requests from your address, on a verification or on a list.
+  Retry after the number of seconds in `Retry-After`.
 - `502` / `503` / `504` → only on the id-keyed lookups: the compilation API they
   use to resolve the id could not be reached, is busy, or did not answer in
   time. This is temporary, so retry later, after the number of seconds in
