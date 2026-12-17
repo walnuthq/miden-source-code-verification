@@ -61,62 +61,62 @@ export function BrowseForm() {
   const switchTo = shownResourceError ? addressNetwork(resourceId, network) : null;
 
   return (
-    <main className="flex justify-center px-4 py-10">
-      <Card className="w-full max-w-2xl">
-        <CardHeader>
-          <CardTitle className="text-center text-xl">Browse Accounts &amp; Notes</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-6">
-          <FieldGroup>
-            <Field data-invalid={shownResourceError !== null}>
-              <FieldLabel htmlFor="resource-id">Resource ID</FieldLabel>
-              <Input
-                id="resource-id"
-                placeholder="Account ID, account address, or note ID"
-                pattern={RESOURCE_ID_PATTERN}
-                value={resourceId}
-                aria-invalid={shownResourceError !== null}
-                onBlur={() => setResourceTouched(true)}
-                onChange={(event) => setResourceId(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && path) navigate(path);
-                }}
-              />
-              <FieldDescription>The account or note to view.</FieldDescription>
-              {shownResourceError && (
-                <FieldError>
-                  {shownResourceError}
-                  {switchTo && (
-                    <>
-                      {" "}
-                      <button
-                        type="button"
-                        className="underline underline-offset-4"
-                        onClick={() => setNetwork(switchTo)}
-                      >
-                        Switch to {getNetwork(switchTo).label}
-                      </button>
-                    </>
-                  )}
-                </FieldError>
-              )}
-            </Field>
-          </FieldGroup>
+    <Card className="w-full max-w-2xl">
+      <CardHeader>
+        <CardTitle className="text-center text-xl">
+          <h1>Browse Accounts &amp; Notes</h1>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-6">
+        <FieldGroup>
+          <Field data-invalid={shownResourceError !== null}>
+            <FieldLabel htmlFor="resource-id">Resource ID</FieldLabel>
+            <Input
+              id="resource-id"
+              placeholder="Account ID, account address, or note ID"
+              pattern={RESOURCE_ID_PATTERN}
+              value={resourceId}
+              aria-invalid={shownResourceError !== null}
+              onBlur={() => setResourceTouched(true)}
+              onChange={(event) => setResourceId(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && path) navigate(path);
+              }}
+            />
+            <FieldDescription>The account or note to view.</FieldDescription>
+            {shownResourceError && (
+              <FieldError>
+                {shownResourceError}
+                {switchTo && (
+                  <>
+                    {" "}
+                    <button
+                      type="button"
+                      className="underline underline-offset-4"
+                      onClick={() => setNetwork(switchTo)}
+                    >
+                      Switch to {getNetwork(switchTo).label}
+                    </button>
+                  </>
+                )}
+              </FieldError>
+            )}
+          </Field>
+        </FieldGroup>
 
-          {/* A real link (new-tab clicks work) when there's a destination; a
+        {/* A real link (new-tab clicks work) when there's a destination; a
               disabled button styled the same otherwise, since `disabled:`
               styles don't apply to <a>. */}
-          {path ? (
-            <Link to={path} className={cn(buttonVariants(), "w-full")}>
-              View Resource
-            </Link>
-          ) : (
-            <Button className="w-full" disabled>
-              View Resource
-            </Button>
-          )}
-        </CardContent>
-      </Card>
-    </main>
+        {path ? (
+          <Link to={path} className={cn(buttonVariants(), "w-full")}>
+            View Resource
+          </Link>
+        ) : (
+          <Button className="w-full" disabled>
+            View Resource
+          </Button>
+        )}
+      </CardContent>
+    </Card>
   );
 }

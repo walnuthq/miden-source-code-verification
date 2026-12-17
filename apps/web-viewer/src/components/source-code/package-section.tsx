@@ -18,14 +18,16 @@ import { type PackageSources, sourcesArchiveName } from "@/lib/source-files";
 // begins: its name as the header, then its details and its source code. The
 // name doubles as the header's anchor (e.g. `#counter-contract`), so a link can
 // point straight at one package; the card is outlined while it's the target.
-export function PackageSection({
+function PackageSection({
   pkg,
   networkId,
-  resourceId,
+  recordId,
 }: {
   pkg: PackageSources;
   networkId: string;
-  resourceId: string;
+  // The resource ID or the root the page is for, which the sources' archive is
+  // named after.
+  recordId: string;
 }) {
   return (
     <section aria-labelledby={pkg.name}>
@@ -37,10 +39,10 @@ export function PackageSection({
                 to={`#${pkg.name}`}
                 className="group inline-flex items-center gap-2 hover:underline"
               >
-                {pkg.name}
+                <span className="min-w-0 wrap-anywhere">{pkg.name}</span>
                 <LinkIcon
                   aria-hidden
-                  className="size-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                  className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
                 />
               </Link>
             </h3>
@@ -66,7 +68,7 @@ export function PackageSection({
                 files={pkg.rawFiles}
                 fileName={sourcesArchiveName({
                   networkId,
-                  id: resourceId,
+                  id: recordId,
                   packageName: pkg.name,
                 })}
               />
@@ -74,6 +76,30 @@ export function PackageSection({
           />
         </CardContent>
       </Card>
+    </section>
+  );
+}
+
+// Every verified package of a record, under the heading of its kind.
+export function PackageSections({
+  kind,
+  packages,
+  networkId,
+  recordId,
+}: {
+  kind: "account" | "note";
+  packages: PackageSources[];
+  networkId: string;
+  recordId: string;
+}) {
+  return (
+    <section className="mt-8 flex flex-col gap-4">
+      <h2 className="text-base font-semibold md:text-lg">
+        {kind === "account" ? "Custom Account Component Packages" : "Custom Note Package"}
+      </h2>
+      {packages.map((pkg) => (
+        <PackageSection key={pkg.commitment} pkg={pkg} networkId={networkId} recordId={recordId} />
+      ))}
     </section>
   );
 }

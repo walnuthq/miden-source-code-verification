@@ -9,11 +9,12 @@ import {
   Package,
   SquareFunction,
 } from "lucide-react";
-import { Badge, buttonVariants } from "miden-source-code-verification-ui";
+import { Badge, buttonVariants, cn } from "miden-source-code-verification-ui";
 import { maspDownloadName } from "miden-source-code-verification-utils/api-registry";
 
 import { CopyButton } from "@/components/copy-button";
 import { type DetailField, DetailsList } from "@/components/details-card";
+import { PackageLink } from "@/components/package-link";
 import type { PackageDependency } from "@/lib/api-registry.server";
 import type { PackageProcedure } from "@/lib/procedure-signatures";
 import { packageMaspUrl } from "@/lib/source-files";
@@ -40,7 +41,18 @@ export function PackageHeader({
   source: string;
 }) {
   const fields: DetailField[] = [
-    { label: "Package Name", icon: Package, value: name },
+    {
+      label: "Package Name",
+      icon: Package,
+      value: (
+        <PackageLink
+          name={name}
+          commitment={commitment}
+          networkId={networkId}
+          className="wrap-anywhere"
+        />
+      ),
+    },
     {
       label: "Package Commitment",
       icon: Fingerprint,
@@ -75,21 +87,22 @@ export function PackageHeader({
       <>
         {verifiedAt}{" "}
         {/* Kept on one line so a narrow screen wraps it whole rather than
-            at the hyphen of a source like `web-verifier`. */}
-        <span className="whitespace-nowrap text-muted-foreground">(source: {source})</span>
+            at the hyphen of a source like `web-verifier`. A source longer
+            than the line still breaks. */}
+        <span className="inline-block max-w-full wrap-anywhere text-muted-foreground">
+          (source: {source})
+        </span>
       </>
     ),
   });
   return <DetailsList fields={fields} />;
 }
 
-// Saves the compiled package as `fileName`. A link rather than a button, as
-// the file is served by the web-viewer itself.
 // A plain link to the registry: its `Content-Disposition` makes the browser
 // save the file, under the package's name, rather than navigate to it.
-function MaspDownloadButton({ href }: { href: string }) {
+export function MaspDownloadButton({ href }: { href: string }) {
   return (
-    <a href={href} className={buttonVariants({ variant: "outline", size: "sm" })}>
+    <a href={href} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
       <Download data-icon="inline-start" />
       Download MASP
     </a>

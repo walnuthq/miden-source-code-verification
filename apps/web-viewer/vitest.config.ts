@@ -6,6 +6,10 @@ import { defineConfig } from "vitest/config";
 // which only builds and serves the app.
 export default defineConfig({
   resolve: {
-    alias: { "@": path.resolve(import.meta.dirname, "./src") },
+    alias: {
+      "@": path.resolve(import.meta.dirname, "./src"),
+      // As in vite.config.ts: the routes import packages/ui.
+      "@ui": path.resolve(import.meta.dirname, "../../packages/ui/src"),
+    },
   },
 });

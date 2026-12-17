@@ -9,3 +9,17 @@ export const API_REGISTRY_URL = process.env.API_REGISTRY_URL ?? "http://localhos
 // `API_COMPILE_IMPORT_TIMEOUT_MS` (apps/api-registry/src/lib/constants.ts, used
 // by apps/api-registry/src/lib/api-compile.ts).
 export const API_REGISTRY_TIMEOUT_MS = 125_000;
+
+// The registry's lookups by root and by commitment only read its database.
+export const DATABASE_READ_TIMEOUT_MS = 10_000;
+
+// The home page streams its lists after the ID form. Under the `streamTimeout`
+// of entry.server.tsx, past which React Router rejects what is still pending, so
+// that a slow list is reported like any other failure.
+export const LIST_TIMEOUT_MS = 4_000;
+
+// The request header that holds the visitor's address, where the platform sets
+// it and a visitor can't: `cf-connecting-ip` on Cloudflare (wrangler.jsonc).
+// Unset by default: a server reached directly gets whatever headers its visitor
+// sends.
+export const VISITOR_ADDRESS_HEADER = process.env.VISITOR_ADDRESS_HEADER;
