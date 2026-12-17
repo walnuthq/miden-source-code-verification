@@ -12,7 +12,7 @@ The registry only answered point lookups: nobody could ask what was verified rec
 - **A page may be cached for a minute** (`Cache-Control: public, max-age=60`). The lookups stay immediate.
 - **The lists have a rate limit of their own**, shared by the two: 60 requests per 60 seconds per client address on Cloudflare, and none elsewhere until `READ_RATE_LIMIT` is set. It uses the middleware and the Durable Object class of the limit on verifications, with a separate count, and answers `429` `too many requests, retry later`. 60 is a starting point, not a measured number.
 
-Each list has an index on the network, the creation time and the id, so a page costs the same however many records there are. An index on the package of a note and of a component serves the `package` filter and the playground cleanup.
+Each list has an index on the network, the creation time and the id, so a page of the whole list costs the same however many records there are. An index on the package of a note and of a component serves the `package` filter, whose cost grows with how much the package is used, and the playground cleanup.
 
 ## Considered Options
 

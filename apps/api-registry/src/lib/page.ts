@@ -62,7 +62,9 @@ const parseCursor = (value: unknown): Cursor | undefined => {
     return undefined;
   }
   const [createdAt = "", id = ""] = decoded.split("_");
-  return { createdAt, id };
+  const cursor = { createdAt, id };
+  // Decoding skips characters that aren't base64url.
+  return encodeCursor(cursor) === value ? cursor : undefined;
 };
 
 /**

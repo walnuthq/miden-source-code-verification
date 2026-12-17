@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createApp } from "../src/app.ts";
 import db from "../src/db/index.ts";
+import { PLAYGROUND_SOURCE } from "../src/lib/playground.ts";
 import { createFsMaspStore } from "../src/storage/masp-store.ts";
 import { fakeApiCompile, masmVerified } from "./fake-api-compile.ts";
 
@@ -20,7 +21,6 @@ import { fakeApiCompile, masmVerified } from "./fake-api-compile.ts";
 // test asks for: a list needs several records, and there is one account and one
 // note fixture on chain.
 const networkId = "mtst";
-const PLAYGROUND = "miden-playground";
 
 // The nth root, and the nth package's commitment.
 const hexOf = (prefix: string, n: number) => `0x${prefix}${n.toString(16).padStart(62, "0")}`;
@@ -175,7 +175,7 @@ describe.each(["verified-notes", "verified-accounts"] as const)("GET /:networkId
 
   it("doesn't list the Playground's records", async () => {
     await verify(list, 1);
-    await verify(list, 2, { source: PLAYGROUND });
+    await verify(list, 2, { source: PLAYGROUND_SOURCE });
     expect(await listedRoots(list)).toEqual([rootOf(1)]);
     expect(await listedRoots(list, `?package=${commitmentOf(2)}`)).toEqual([]);
   });
@@ -224,6 +224,7 @@ describe.each(["verified-notes", "verified-accounts"] as const)("GET /:networkId
     ["one with no id", cursorOf("2026-12-17T10:00:00.123456")],
     ["one with a day that doesn't exist", cursorOf(`2026-02-30T10:00:00.123456_${id}`)],
     ["one with an hour that doesn't exist", cursorOf(`2026-12-17T25:00:00.123456_${id}`)],
+    ["one with something added", `${valid}!!`],
     ["one sent twice", `${valid}&cursor=${valid}`],
   ])("rejects an invalid cursor: %s", async (_, cursor) => {
     const res = await get(list, `?cursor=${cursor}`);
@@ -311,7 +312,7 @@ describe("the items of GET /:networkId/verified-accounts", () => {
   });
 
   it("leave out the Playground's components", async () => {
-    await verify("verified-accounts", 1, { pkg: 1, source: PLAYGROUND });
+    await verify("verified-accounts", 1, { pkg: 1, source: PLAYGROUND_SOURCE });
     await verify("verified-accounts", 1, { pkg: 2 });
 
     const [account] = await items();
@@ -339,7 +340,7 @@ describe("the items of GET /:networkId/verified-accounts", () => {
   });
 
   it("keep the account's place when a Playground component is taken over", async () => {
-    await verify("verified-accounts", 1, { source: PLAYGROUND });
+    await verify("verified-accounts", 1, { source: PLAYGROUND_SOURCE });
     await verify("verified-accounts", 2);
     await verify("verified-accounts", 1);
     expect(await listedRoots("verified-accounts")).toEqual([rootOf(2), rootOf(1)]);
