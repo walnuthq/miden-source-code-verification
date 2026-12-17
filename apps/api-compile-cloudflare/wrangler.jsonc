@@ -11,11 +11,9 @@
   "observability": {
     "enabled": true,
   },
-  "vars": {
-    "PORT": "8080",
-    "ALLOWED_ORIGINS": "*",
-    "MIDEN_CLIENT_CACHE_DIR": "/cache/stores",
-  },
+  // No `vars`: they would reach this Worker, which reads none, and never the
+  // container. Its environment is the Dockerfile's `ENV` plus `envVars` in
+  // src/server.ts.
   "containers": [
     {
       "class_name": "Compiler",
@@ -36,10 +34,12 @@
       // and verification calls several times. The Durable Object's
       // `locationHint` (src/server.ts) doesn't place the container.
       "constraints": { "regions": ["WEUR"] },
+      // Off unless someone is debugging the container: when enabled, anyone
+      // with write access to it can SSH in through Wrangler.
       "ssh": {
-        "enabled": true,
+        "enabled": false,
       },
-      /* add SSH public key when debugging with wrangler tail */
+      /* add an SSH public key while debugging */
       /* "authorized_keys": [
         {
           "name": "id_ed25519",
