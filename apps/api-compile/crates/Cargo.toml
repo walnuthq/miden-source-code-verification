@@ -18,8 +18,8 @@ members = [
 # here, together.
 [workspace.dependencies]
 # The client and its protocol.
-miden-client = { version = "=0.19.1", features = ["tonic"] }
-miden-client-sqlite-store = "=0.19.1"
+miden-client = { version = "=0.19.2", features = ["tonic"] }
+miden-client-sqlite-store = "=0.19.2"
 miden-protocol = "=0.19.0"
 miden-standards = "=0.19.0"
 # The VM.
