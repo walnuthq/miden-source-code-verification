@@ -14,8 +14,10 @@ import {
 import { hideQueryErrors } from "./lib/query-errors.ts";
 import {
   createMemoryRateLimiter,
+  limitReads,
   limitVerifications,
   type RateLimiter,
+  readLimit,
   verificationLimit,
 } from "./lib/rate-limit.ts";
 import adminRouter from "./routes/admin.ts";
@@ -595,13 +597,23 @@ type CreateAppOptions = {
    * supply their own.
    */
   rateLimiter?: RateLimiter;
+  /**
+   * Limits the reads of `LIMITED_READS` in the same way, counted on their own.
+   * Defaults to no limit when `READ_RATE_LIMIT` is unset.
+   */
+  readRateLimiter?: RateLimiter;
 };
+
+// The reads that are limited, against one budget: the lists, which make walking
+// the registry cheap. A lookup by id or by root, or a `.masp`, is not.
+const LIMITED_READS = ["/v1/:networkId/verified-accounts", "/v1/:networkId/verified-notes"];
 
 export const createApp = ({
   requestDbFactory,
   maspStore,
   apiCompile,
   rateLimiter = verificationLimit && createMemoryRateLimiter(verificationLimit),
+  readRateLimiter = readLimit && createMemoryRateLimiter(readLimit),
 }: CreateAppOptions = {}): Express => {
   const app = express();
   app.set("trust proxy", TRUST_PROXY_HOPS);
@@ -639,6 +651,9 @@ export const createApp = ({
       ["/v1/:networkId/verified-accounts", "/v1/:networkId/verified-notes"],
       limitVerifications(rateLimiter),
     );
+  }
+  if (readRateLimiter) {
+    app.get(LIMITED_READS, limitReads(readRateLimiter));
   }
 
   app.use(express.json({ limit: "1mb" }));

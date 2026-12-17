@@ -3,10 +3,18 @@ import { isIPv6 } from "node:net";
 import type { RequestHandler } from "express";
 import { HttpError } from "miden-source-code-verification-utils/http-errors";
 
-import { VERIFY_RATE_LIMIT, VERIFY_RATE_LIMIT_WINDOW_SECONDS } from "./constants.ts";
+import {
+  READ_RATE_LIMIT,
+  READ_RATE_LIMIT_WINDOW_SECONDS,
+  VERIFY_RATE_LIMIT,
+  VERIFY_RATE_LIMIT_WINDOW_SECONDS,
+} from "./constants.ts";
 
-// How many verifications a client may request. It slows one that spams the
-// registry with records (docs/adr/0016-rate-limiting-and-api-keys.md).
+// How many verifications a client may request, which slows one that spams the
+// registry with records (docs/adr/0016-rate-limiting-and-api-keys.md), and how
+// many lists it may read, which slows one that walks the whole registry
+// (docs/adr/0017-verified-records-are-listed-by-page.md). Each has a limit and
+// a count of its own.
 
 /** Whether a request is within the limit. */
 export type RateLimitOutcome = { ok: true } | { ok: false; retryAfterSeconds: number };
@@ -17,14 +25,14 @@ export type RateLimiter = {
 };
 
 export class RateLimitedError extends HttpError {
-  constructor(retryAfterSeconds: number) {
-    super(429, "too many verifications, retry later", {
+  constructor(message: string, retryAfterSeconds: number) {
+    super(429, message, {
       headers: { "Retry-After": String(retryAfterSeconds) },
     });
   }
 }
 
-type RateLimit = { max: number; windowMs: number };
+export type RateLimit = { max: number; windowMs: number };
 
 /** One client's count, until `end` (in ms since the epoch). */
 export type RateLimitWindow = { count: number; end: number };
@@ -79,11 +87,14 @@ export const createMemoryRateLimiter = ({
   };
 };
 
+const limitFrom = (max: number, windowSeconds: number): RateLimit | undefined =>
+  max > 0 ? { max, windowMs: windowSeconds * 1000 } : undefined;
+
 /** The limit the environment sets, or none when `VERIFY_RATE_LIMIT` is 0. */
-export const verificationLimit: RateLimit | undefined =
-  VERIFY_RATE_LIMIT > 0
-    ? { max: VERIFY_RATE_LIMIT, windowMs: VERIFY_RATE_LIMIT_WINDOW_SECONDS * 1000 }
-    : undefined;
+export const verificationLimit = limitFrom(VERIFY_RATE_LIMIT, VERIFY_RATE_LIMIT_WINDOW_SECONDS);
+
+/** The same for the limited reads, and `READ_RATE_LIMIT`. */
+export const readLimit = limitFrom(READ_RATE_LIMIT, READ_RATE_LIMIT_WINDOW_SECONDS);
 
 /**
  * What an address is counted as: an IPv6 one as its /64, since a client holds
@@ -114,22 +125,27 @@ export const addressKey = (address: string) => {
 };
 
 /**
- * Refuses a request with a `RateLimitedError` once its client's address is over
- * the limit. On Cloudflare, `req.ip` is the `CF-Connecting-IP`. A limiter that
- * fails refuses nobody: the limit only slows spam, and isn't worth an outage.
+ * Refuses a request with a `RateLimitedError` of this `message` once its
+ * client's address is over the limit. On Cloudflare, `req.ip` is the
+ * `CF-Connecting-IP`. A limiter that fails refuses nobody: the limit only slows
+ * abuse, and isn't worth an outage.
  */
-export const limitVerifications =
+const limitRequests =
+  (message: string) =>
   (rateLimiter: RateLimiter): RequestHandler =>
   async (req, _res, next) => {
     // Express has no address for a client that is already gone.
     if (req.ip !== undefined) {
       const taken = await rateLimiter.take(addressKey(req.ip)).catch((error: unknown) => {
-        console.error("The rate limiter failed, so a verification wasn't counted:", error);
+        console.error("The rate limiter failed, so a request wasn't counted:", error);
         return { ok: true } as const;
       });
       if (!taken.ok) {
-        throw new RateLimitedError(taken.retryAfterSeconds);
+        throw new RateLimitedError(message, taken.retryAfterSeconds);
       }
     }
     next();
   };
+
+export const limitVerifications = limitRequests("too many verifications, retry later");
+export const limitReads = limitRequests("too many requests, retry later");

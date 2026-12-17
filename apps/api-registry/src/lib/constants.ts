@@ -45,6 +45,9 @@ export const VERIFY_RATE_LIMIT_WINDOW_SECONDS = countFrom(
   60,
   1,
 );
+// The same for the reads that are limited, the lists, counted on their own.
+export const READ_RATE_LIMIT = countFrom("READ_RATE_LIMIT", 0);
+export const READ_RATE_LIMIT_WINDOW_SECONDS = countFrom("READ_RATE_LIMIT_WINDOW_SECONDS", 60, 1);
 // How many reverse proxies stand in front of the registry (Express's `trust
 // proxy`), which decides the client address. At 0 behind a proxy, every client
 // has the proxy's address; set too high, a client can forge its own.

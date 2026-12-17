@@ -1,6 +1,10 @@
 import { httpServerHandler } from "cloudflare:node";
 import { createApp } from "miden-source-code-verification-api-registry/app";
 import { createDb } from "miden-source-code-verification-api-registry/db";
+import {
+  readLimit,
+  verificationLimit,
+} from "miden-source-code-verification-api-registry/rate-limit";
 
 import { createR2MaspStore } from "./r2-masp-store";
 import { createDurableObjectRateLimiter, type VerificationCounter } from "./verification-counter";
@@ -26,6 +30,13 @@ let connectionString: string | undefined;
 let maspBucket: R2Bucket | undefined;
 let verificationCounters: DurableObjectNamespace<VerificationCounter> | undefined;
 
+const getVerificationCounters = () => {
+  if (!verificationCounters) {
+    throw new Error("Verification counters not initialized");
+  }
+  return verificationCounters;
+};
+
 const app = createApp({
   requestDbFactory: () => {
     if (!connectionString) {
@@ -39,12 +50,12 @@ const app = createApp({
     }
     return maspBucket;
   }),
-  rateLimiter: createDurableObjectRateLimiter(() => {
-    if (!verificationCounters) {
-      throw new Error("Verification counters not initialized");
-    }
-    return verificationCounters;
-  }),
+  rateLimiter:
+    verificationLimit &&
+    createDurableObjectRateLimiter(getVerificationCounters, { limit: verificationLimit }),
+  readRateLimiter:
+    readLimit &&
+    createDurableObjectRateLimiter(getVerificationCounters, { limit: readLimit, prefix: "read:" }),
 });
 app.listen(PORT);
 
