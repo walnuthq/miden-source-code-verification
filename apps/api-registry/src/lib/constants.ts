@@ -34,6 +34,9 @@ export const DATABASE_URL =
 // Directory of the default (filesystem) store for compiled packages. Unused
 // when the deployment supplies its own store (see `createApp`).
 export const MASP_STORAGE_DIR = process.env.MASP_STORAGE_DIR ?? ".masp";
+// The `Cache-Control` of the lists and of the package lookup, which can be a
+// minute behind. The lookups by id and by root never are.
+export const BRIEF_CACHE_CONTROL = "public, max-age=60";
 // Bearer token for the `/admin` routes (the playground cleanup). They answer
 // 404 when it's unset, so a deployment without it exposes none of them.
 export const ADMIN_TOKEN = process.env.ADMIN_TOKEN ?? "";
@@ -45,7 +48,8 @@ export const VERIFY_RATE_LIMIT_WINDOW_SECONDS = countFrom(
   60,
   1,
 );
-// The same for the reads that are limited, the lists, counted on their own.
+// The same for the reads that are limited, the lists and the package lookup,
+// counted on their own.
 export const READ_RATE_LIMIT = countFrom("READ_RATE_LIMIT", 0);
 export const READ_RATE_LIMIT_WINDOW_SECONDS = countFrom("READ_RATE_LIMIT_WINDOW_SECONDS", 60, 1);
 // How many reverse proxies stand in front of the registry (Express's `trust

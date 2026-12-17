@@ -11,9 +11,6 @@ import { parseRoot } from "./roots.ts";
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 100;
 
-/** A page can be a minute behind: the lookups by id and by root never are. */
-export const LIST_CACHE_CONTROL = "public, max-age=60";
-
 // Where a page ended: the creation time and id of its last record. The time is
 // to the microsecond, as Postgres stores it. A `Date` holds milliseconds, so a
 // cursor made from one would skip the records created earlier in the same

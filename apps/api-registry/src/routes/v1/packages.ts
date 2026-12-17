@@ -1,10 +1,92 @@
 import { Router } from "express";
 import { maspDownloadName, parseMaspKey } from "miden-source-code-verification-utils/api-registry";
+import { HttpError } from "miden-source-code-verification-utils/http-errors";
 
 import { getPackage } from "../../db/packages.ts";
+import { BRIEF_CACHE_CONTROL } from "../../lib/constants.ts";
+import { parseRoot } from "../../lib/roots.ts";
+import { getPackageUse } from "../../lib/verified-record.ts";
 import { getMaspStore } from "../../storage/masp-store.ts";
 
 const router: Router = Router();
+
+/**
+ * @openapi
+ * /v1/packages/{commitment}:
+ *   get:
+ *     tags: [packages]
+ *     summary: Get a package, and where it is used
+ *     description: >
+ *       Returns the package with the given commitment, and how many verified
+ *       accounts and notes use it on each network. There is no `networkId`: a
+ *       package is the same on every network. For the records themselves, send
+ *       the commitment as `package` to
+ *       `/v1/{networkId}/verified-accounts` or
+ *       `/v1/{networkId}/verified-notes`. The package's sources and manifest
+ *       are not in the answer. The Miden Playground's records (`source:
+ *       miden-playground`), deleted after a day, are not counted: a package
+ *       that only they use has an empty `usedBy`.
+ *     parameters:
+ *       - in: path
+ *         name: commitment
+ *         required: true
+ *         schema:
+ *           type: string
+ *           pattern: '^0x[0-9a-fA-F]{64}$'
+ *         description: >
+ *           Package commitment (32-byte hex), matched case-insensitively.
+ *     responses:
+ *       "200":
+ *         description: >
+ *           The package and its uses, which may be cached for a minute.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/PackageUse'
+ *       "400":
+ *         description: >
+ *           `invalid package commitment`: not `0x` and 64 hex digits.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 error:
+ *                   type: string
+ *       "404":
+ *         description: >
+ *           `package not found`: no package has this commitment.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 error:
+ *                   type: string
+ *       "429":
+ *         $ref: '#/components/responses/ReadRateLimited'
+ *       "500":
+ *         description: Retrieval failed.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 error:
+ *                   type: string
+ */
+router.get("/packages/:commitment", async (req, res) => {
+  const commitment = parseRoot(req.params.commitment);
+  if (!commitment) {
+    res.status(400).json({ error: "invalid package commitment" });
+    return;
+  }
+  const packageUse = await getPackageUse(commitment);
+  if (!packageUse) {
+    throw new HttpError(404, "package not found");
+  }
+  res.set("Cache-Control", BRIEF_CACHE_CONTROL).json(packageUse);
+});
 
 /**
  * @openapi

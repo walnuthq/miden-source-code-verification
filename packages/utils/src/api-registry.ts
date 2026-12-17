@@ -91,8 +91,8 @@ export type VerifiedNote = {
 // through the note's on-chain script, with the id echoed back.
 export type VerifiedNoteById = VerifiedNote & { noteId: string };
 
-// A package as the lists name it: what tells it from another, without its
-// sources or anything read of the build.
+// A package as the lists and the package lookup name it: what tells it from
+// another, without its sources or anything read of the build.
 export type PackageSummary = Pick<Package, "name" | "type" | "commitment">;
 
 // One verified note of `GET /v1/{networkId}/verified-notes`: the record's key,
@@ -125,6 +125,15 @@ export type VerifiedNotePage = Page<VerifiedNoteSummary>;
 
 // `GET /v1/{networkId}/verified-accounts`.
 export type VerifiedAccountPage = Page<VerifiedAccountSummary>;
+
+// `GET /v1/packages/{commitment}`: a package without its sources, and how many
+// verified records use it on each network, in the order of `networkId`. The
+// Miden Playground's records aren't counted, and a network with no other is
+// left out.
+export type PackageUse = PackageSummary &
+  Pick<Package, "entrypoint" | "builtWith" | "createdAt"> & {
+    usedBy: { networkId: string; verifiedAccounts: number; verifiedNotes: number }[];
+  };
 
 // What the 404 of `GET /v1/{networkId}/verified-accounts/{accountId}` or
 // `…/verified-notes/{noteId}` adds to its `error` when the resource is

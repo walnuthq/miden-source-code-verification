@@ -12,9 +12,9 @@ import {
 
 // How many verifications a client may request, which slows one that spams the
 // registry with records (docs/adr/0016-rate-limiting-and-api-keys.md), and how
-// many lists it may read, which slows one that walks the whole registry
-// (docs/adr/0017-verified-records-are-listed-by-page.md). Each has a limit and
-// a count of its own.
+// many lists and packages it may read, which slows one that walks the whole
+// registry (docs/adr/0017-verified-records-are-listed-by-page.md). Each has a
+// limit and a count of its own.
 
 /** Whether a request is within the limit. */
 export type RateLimitOutcome = { ok: true } | { ok: false; retryAfterSeconds: number };

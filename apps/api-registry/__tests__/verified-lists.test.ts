@@ -5,6 +5,7 @@ import path from "node:path";
 import { sql } from "drizzle-orm";
 import { request } from "miden-source-code-verification-test-utils";
 import type {
+  PackageUse,
   Page,
   VerifiedAccountPage,
   VerifiedNotePage,
@@ -344,5 +345,121 @@ describe("the items of GET /:networkId/verified-accounts", () => {
     await verify("verified-accounts", 2);
     await verify("verified-accounts", 1);
     expect(await listedRoots("verified-accounts")).toEqual([rootOf(2), rootOf(1)]);
+  });
+});
+
+describe("GET /packages/:commitment", () => {
+  const getPackage = (commitment: string) => app.get(`/v1/packages/${commitment}`);
+  const usedBy = async (pkg: number) => {
+    const res = await getPackage(commitmentOf(pkg));
+    expect(res.status).toBe(200);
+    return (res.body as PackageUse).usedBy;
+  };
+
+  it("answers the package and its uses on each network, and nothing heavy", async () => {
+    // Not in the order of the networks, nor of their counts.
+    await verify("verified-accounts", 1, { pkg: 7 });
+    await verify("verified-notes", 1, { pkg: 7, network: "mm" });
+    await verify("verified-notes", 1, { pkg: 7 });
+    await verify("verified-notes", 2, { pkg: 7 });
+    await verify("verified-notes", 3, { pkg: 7 });
+    await verify("verified-accounts", 2, { pkg: 7 });
+    await verify("verified-accounts", 1, { pkg: 7, network: "mdev" });
+    // Other packages, one of them in an account that uses this one.
+    await verify("verified-accounts", 1, { pkg: 8 });
+    await verify("verified-notes", 4, { pkg: 8 });
+
+    const res = await getPackage(commitmentOf(7));
+
+    expect(res.status).toBe(200);
+    // The whole answer, so a column added to it fails here.
+    expect(res.body).toEqual({
+      name: "package-7",
+      type: "account-component",
+      commitment: commitmentOf(7),
+      entrypoint: ".",
+      builtWith: expect.any(String),
+      createdAt: isoDate,
+      usedBy: [
+        { networkId: "mdev", verifiedAccounts: 1, verifiedNotes: 0 },
+        { networkId: "mm", verifiedAccounts: 0, verifiedNotes: 1 },
+        { networkId: "mtst", verifiedAccounts: 2, verifiedNotes: 3 },
+      ],
+    } satisfies PackageUse);
+    expect(JSON.stringify(res.body)).not.toMatch(heavy);
+    const query = `?package=${commitmentOf(7)}`;
+    expect(await listedRoots("verified-accounts", query)).toHaveLength(2);
+    expect(await listedRoots("verified-notes", query)).toHaveLength(3);
+  });
+
+  it("counts an account once, however many of its components use the package", async () => {
+    await verify("verified-accounts", 1);
+    // No verification makes this row, but the schema allows it.
+    await db.execute(sql`
+      insert into verified_account_components (verified_account_id, package_id, "packageCommitment")
+      select verified_account_id, package_id, ${commitmentOf(2)} from verified_account_components`);
+
+    expect(await usedBy(1)).toEqual([{ networkId, verifiedAccounts: 1, verifiedNotes: 0 }]);
+    expect(await listedRoots("verified-accounts", `?package=${commitmentOf(1)}`)).toEqual([
+      rootOf(1),
+    ]);
+  });
+
+  it("doesn't count the Playground's records", async () => {
+    await verify("verified-accounts", 1, { pkg: 7 });
+    await verify("verified-accounts", 2, { pkg: 7, source: PLAYGROUND_SOURCE });
+    // Another source's component doesn't make up for the Playground's.
+    await verify("verified-accounts", 2, { pkg: 8 });
+    await verify("verified-notes", 1, { pkg: 7 });
+    await verify("verified-notes", 2, { pkg: 7, source: PLAYGROUND_SOURCE });
+    await verify("verified-notes", 3, { pkg: 7, source: PLAYGROUND_SOURCE, network: "mdev" });
+
+    expect(await usedBy(7)).toEqual([{ networkId, verifiedAccounts: 1, verifiedNotes: 1 }]);
+  });
+
+  it("answers a package that only the Playground uses, with no use", async () => {
+    await verify("verified-accounts", 1, { source: PLAYGROUND_SOURCE });
+    await verify("verified-notes", 1, { source: PLAYGROUND_SOURCE });
+
+    const res = await getPackage(commitmentOf(1));
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ name: "package-1", usedBy: [] });
+  });
+
+  it("takes a commitment in either case", async () => {
+    await verify("verified-notes", 1);
+    const res = await getPackage(`0x${commitmentOf(1).slice(2).toUpperCase()}`);
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveProperty("commitment", commitmentOf(1));
+  });
+
+  it("may be cached for a minute", async () => {
+    await verify("verified-notes", 1);
+    const res = await getPackage(commitmentOf(1));
+    expect(res.headers["cache-control"]).toBe("public, max-age=60");
+  });
+
+  it("answers 404 for a package it doesn't have, not to be cached", async () => {
+    const res = await getPackage(commitmentOf(1));
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "package not found" });
+    expect(res.headers).not.toHaveProperty("cache-control");
+  });
+
+  it.each(["0xdeadbeef", "counter-contract", commitmentOf(1).slice(2), `${commitmentOf(1)}.masp`])(
+    "rejects %j, not to be cached",
+    async (commitment) => {
+      const res = await getPackage(commitment);
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: "invalid package commitment" });
+      expect(res.headers).not.toHaveProperty("cache-control");
+    },
+  );
+
+  it("leaves the .masp route as it was", async () => {
+    await verify("verified-notes", 1);
+    const res = await app.get(`/v1/${networkId}/packages/masp/${commitmentOf(1)}.masp`);
+    expect(res.status).toBe(200);
+    expect(res.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
   });
 });
