@@ -11,7 +11,7 @@ A small set of services that can be deployed independently or together:
 1. **Compilation & Verification API** (`apps/api-compile`) — stateless, Node with four Rust helper tools in a container. Assembles a MASM project into a package and checks it against an on-chain account/note.
 2. **Verified Accounts & Notes Registry API** (`apps/api-registry`) — stateful, Node.js + Postgres. Delegates compilation to (1) and persists verified results.
 3. **Accounts & Notes Verifier UI** (`apps/web-verifier`) — a static Vite/React webapp where a user submits a resource ID plus a source directory to verify; talks to (2). From the selected directory it uploads every `miden-project.toml` and `*.masm` file, skipping `target/` and hidden folders, and refuses a Rust project (a `Cargo.toml` with no `miden-project.toml`). Verifications it submits are recorded with the source `web-verifier`.
-4. **Verified Accounts & Notes Viewer UI** (`apps/web-viewer`) — a server-rendered React Router (Vite) webapp for browsing verified results, talking to (2). Each verified account or note gets a page (`/{networkId}/verified-accounts/{accountId}`, `/{networkId}/verified-notes/{noteId}`) with its verification status and, for every verified package, its details (commitment, procedures, dependencies, when and from which client it was verified) and a browsable, downloadable copy of its source code.
+4. **Verified Accounts & Notes Viewer UI** (`apps/web-viewer`) — a server-rendered React Router (Vite) webapp for browsing verified results, talking to (2). Its home page lists the accounts and notes recently verified on the selected network, a page at a time, under a form that opens a resource by its ID. Each verified account or note gets a page (`/{networkId}/verified-accounts/{accountId}`, `/{networkId}/verified-notes/{noteId}`) with its verification status and, for every verified package, its details (commitment, procedures, dependencies, when and from which client it was verified) and a browsable, downloadable copy of its source code. A listed record is known by its root, so it links to a page by root (`/{networkId}/verified-accounts/code/{code}`, `/{networkId}/verified-notes/script/{script}`), which shows the same packages; an account's can't tell how much of the code they cover. Each package has a page too (`/packages/{commitment}`), with its details, its `.masp` download and how many verified accounts and notes use it on each network.
 
 The registry never compiles or verifies on its own; it always delegates to the Compilation API and persists the result. This keeps the tools that parse untrusted projects apart from the database tier.
 
@@ -253,7 +253,7 @@ The registry limits how many verifications one client address may request, and, 
 
 Behind a reverse proxy, set `TRUST_PROXY_HOPS` with the limits: at `0` every client has the proxy's address, so all of them share one budget. Set higher than the real number, it lets a client forge its address. The count is in memory, so several registry processes each keep their own.
 
-On Cloudflare the limits are 30 verifications and 60 pages or packages per 60 seconds, set by the same variables in `apps/api-registry-cloudflare/wrangler.jsonc`, and a Durable Object per address and limit keeps the count. `TRUST_PROXY_HOPS` stays unset there. A Worker that calls the registry for its users passes each one's address as `x-real-ip`, which Cloudflare honours only within the same zone; otherwise its users share one budget with every other Worker.
+On Cloudflare the limits are 30 verifications and 60 pages or packages per 60 seconds, set by the same variables in `apps/api-registry-cloudflare/wrangler.jsonc`, and a Durable Object per address and limit keeps the count. `TRUST_PROXY_HOPS` stays unset there. A Worker that calls the registry for its users passes each one's address as `x-real-ip`, which Cloudflare honours only within the same zone; otherwise its users share one budget with every other Worker. The web-viewer does so for the lists and the package lookup, with the address it finds in the request header that `VISITOR_ADDRESS_HEADER` names: `cf-connecting-ip` on Cloudflare, unset elsewhere. Elsewhere the registry ignores `x-real-ip`, so with a `READ_RATE_LIMIT` all of a self-hosted web-viewer's visitors share one budget.
 
 ### Cleaning up playground verifications
 
@@ -284,6 +284,7 @@ The two front-ends have localhost defaults. Their production URLs are set in the
 | `web-viewer`   | `VITE_EXPLORER_DEVNET_URL`  | `https://devnet.midenscan.com`      | build time | `cf:deploy` in `apps/web-viewer-cloudflare/package.json`   |
 | `web-viewer`   | `VITE_EXPLORER_MAINNET_URL` | `https://explorer.mainnet.miden.io` | build time | `cf:deploy` in `apps/web-viewer-cloudflare/package.json`   |
 | `web-viewer`   | `API_REGISTRY_URL`          | `http://localhost:8081`             | runtime    | `vars` in `apps/web-viewer-cloudflare/wrangler.jsonc`      |
+| `web-viewer`   | `VISITOR_ADDRESS_HEADER`    | None                                | runtime    | `vars` in `apps/web-viewer-cloudflare/wrangler.jsonc`      |
 
 To point a deploy elsewhere, edit these files, not the dashboard:
 
