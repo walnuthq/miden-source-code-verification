@@ -14,7 +14,7 @@
     // Verifications per client address and window (README "Rate limiting").
     "VERIFY_RATE_LIMIT": "30",
     "VERIFY_RATE_LIMIT_WINDOW_SECONDS": "60",
-    // The same for reads of the lists.
+    // The same for reads of the lists and the package lookup.
     "READ_RATE_LIMIT": "60",
     "READ_RATE_LIMIT_WINDOW_SECONDS": "60",
   },
@@ -38,9 +38,9 @@
     },
   ],
   // Counts each client address's verifications, against VERIFY_RATE_LIMIT, and,
-  // in other objects of the class, its reads of the lists, against
-  // READ_RATE_LIMIT. Not a rate limiting binding: one let 77 of 90 requests past
-  // a limit of 30 (docs/adr/0016-rate-limiting-and-api-keys.md).
+  // in other objects of the class, its reads of the lists and the package
+  // lookup, against READ_RATE_LIMIT. Not a rate limiting binding: one let 77 of
+  // 90 requests past a limit of 30 (docs/adr/0016-rate-limiting-and-api-keys.md).
   "durable_objects": {
     "bindings": [
       {
