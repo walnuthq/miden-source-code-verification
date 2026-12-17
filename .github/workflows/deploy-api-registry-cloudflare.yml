@@ -14,6 +14,10 @@ on:
       - ".github/workflows/deploy-api-registry-cloudflare.yml"
   workflow_dispatch:
 
+# Reads the code; deploys with the Cloudflare token, not GitHub's.
+permissions:
+  contents: read
+
 # Never run two deploys of this service at once; queue rather than cancel so an
 # in-flight deploy is not interrupted.
 concurrency:
