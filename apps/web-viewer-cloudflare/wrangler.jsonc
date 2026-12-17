@@ -14,6 +14,11 @@
     // Custom Domain; a Worker on a route would need a service binding instead.
     // Override locally in `.dev.vars` (e.g. http://localhost:8081).
     "API_REGISTRY_URL": "https://miden-source-code-verification-api-registry.walnut.dev",
+    // The header Cloudflare puts the visitor's address in, whatever the visitor
+    // sent. The server passes it on to the registry as `x-real-ip` when it
+    // reads a list or a package, which the registry limits per address
+    // (docs/adr/0016-rate-limiting-and-api-keys.md).
+    "VISITOR_ADDRESS_HEADER": "cf-connecting-ip",
   },
   // Client build of web-viewer (`react-router build` -> build/client, run by
   // the cf:dev / cf:deploy scripts). Requests matching a file there are served
