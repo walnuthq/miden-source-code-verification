@@ -384,6 +384,99 @@ import { createFsMaspStore, type MaspStore } from "./storage/masp-store.ts";
  *             noteId:
  *               type: string
  *               description: The queried on-chain note identifier, echoed back.
+ *     PackageSummary:
+ *       type: object
+ *       description: >
+ *         A package as the lists name it, without its sources or its manifest.
+ *       properties:
+ *         name:
+ *           type: string
+ *           description: >
+ *             Package name. Whoever wrote the project chose it: show it as text.
+ *         type:
+ *           $ref: '#/components/schemas/PackageType'
+ *         commitment:
+ *           type: string
+ *           description: Commitment of the package (32-byte hex).
+ *     VerifiedNoteSummary:
+ *       type: object
+ *       description: One verified note of a list.
+ *       properties:
+ *         networkId:
+ *           type: string
+ *         script:
+ *           type: string
+ *           description: The note script root (32-byte hex).
+ *         source:
+ *           type: string
+ *           description: >
+ *             The client the verification says it comes from. Nothing
+ *             authenticates it: show it as text.
+ *         createdAt:
+ *           type: string
+ *           format: date-time
+ *         package:
+ *           $ref: '#/components/schemas/PackageSummary'
+ *     VerifiedAccountSummary:
+ *       type: object
+ *       description: >
+ *         One verified account of a list. The components the Miden Playground
+ *         verified are neither listed nor counted.
+ *       properties:
+ *         networkId:
+ *           type: string
+ *         code:
+ *           type: string
+ *           description: The account code root (32-byte hex).
+ *         createdAt:
+ *           type: string
+ *           format: date-time
+ *           description: >
+ *             When the account's first component was verified, the Playground's
+ *             included. A later component doesn't change it.
+ *         componentCount:
+ *           type: integer
+ *           description: How many verified components the account's code has.
+ *         components:
+ *           type: array
+ *           maxItems: 16
+ *           description: >
+ *             The first 16 of those components, the earliest verified first.
+ *           items:
+ *             type: object
+ *             properties:
+ *               source:
+ *                 type: string
+ *                 description: >
+ *                   The client the verification says it comes from. Nothing
+ *                   authenticates it: show it as text.
+ *               createdAt:
+ *                 type: string
+ *                 format: date-time
+ *                 description: When the component was verified.
+ *               package:
+ *                 $ref: '#/components/schemas/PackageSummary'
+ *     VerifiedNotePage:
+ *       type: object
+ *       properties:
+ *         items:
+ *           type: array
+ *           items:
+ *             $ref: '#/components/schemas/VerifiedNoteSummary'
+ *         nextCursor:
+ *           $ref: '#/components/schemas/NextCursor'
+ *     VerifiedAccountPage:
+ *       type: object
+ *       properties:
+ *         items:
+ *           type: array
+ *           items:
+ *             $ref: '#/components/schemas/VerifiedAccountSummary'
+ *         nextCursor:
+ *           $ref: '#/components/schemas/NextCursor'
+ *     NextCursor:
+ *       type: [string, "null"]
+ *       description: The `cursor` of the next page, null on the last one.
  *     VerificationResponse:
  *       type: object
  *       description: >
@@ -416,8 +509,8 @@ import { createFsMaspStore, type MaspStore } from "./storage/masp-store.ts";
  *     RateLimited:
  *       description: >
  *         The client requested too many verifications (`too many verifications,
- *         retry later`). Only the two `POST` routes are limited. Retry after the
- *         number of seconds in `Retry-After`.
+ *         retry later`). Only the two `POST` routes have this limit. Retry after
+ *         the number of seconds in `Retry-After`.
  *       headers:
  *         Retry-After:
  *           description: Seconds to wait before retrying.
@@ -430,6 +523,50 @@ import { createFsMaspStore, type MaspStore } from "./storage/masp-store.ts";
  *             properties:
  *               error:
  *                 type: string
+ *     ReadRateLimited:
+ *       description: >
+ *         The client read too many pages of the lists (`too many requests, retry
+ *         later`). Only the lists have this limit, which verifications don't
+ *         count against. Retry after the number of seconds in `Retry-After`.
+ *       headers:
+ *         Retry-After:
+ *           description: Seconds to wait before retrying.
+ *           schema:
+ *             type: integer
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               error:
+ *                 type: string
+ *   parameters:
+ *     PageLimit:
+ *       in: query
+ *       name: limit
+ *       schema:
+ *         type: integer
+ *         minimum: 1
+ *         maximum: 100
+ *         default: 20
+ *       description: The most records to return.
+ *     PageCursor:
+ *       in: query
+ *       name: cursor
+ *       schema:
+ *         type: string
+ *       description: >
+ *         The `nextCursor` of the previous page, as it was answered. Without it,
+ *         the list starts at the newest record.
+ *     PagePackage:
+ *       in: query
+ *       name: package
+ *       schema:
+ *         type: string
+ *         pattern: '^0x[0-9a-fA-F]{64}$'
+ *       description: >
+ *         A package commitment (32-byte hex), matched case-insensitively: only
+ *         the records that use this package are listed.
  */
 
 type CreateAppOptions = {

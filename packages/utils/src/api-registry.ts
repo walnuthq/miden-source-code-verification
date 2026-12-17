@@ -102,13 +102,29 @@ export type VerifiedNoteSummary = Pick<
   "networkId" | "script" | "source" | "createdAt"
 > & { package: PackageSummary };
 
-// `GET /v1/{networkId}/verified-notes`: a page of the network's verified notes,
-// the most recently verified first.
-export type VerifiedNotePage = {
-  items: VerifiedNoteSummary[];
+// One verified account of `GET /v1/{networkId}/verified-accounts`: the record's
+// key, when its first component was verified, and its components. The Miden
+// Playground's are neither listed nor counted.
+export type VerifiedAccountSummary = Pick<VerifiedAccount, "networkId" | "code" | "createdAt"> & {
+  componentCount: number;
+  // The first 16, the earliest verified first.
+  components: (Pick<VerifiedAccountComponent, "source" | "createdAt"> & {
+    package: PackageSummary;
+  })[];
+};
+
+// A page of a list, newest first.
+export type Page<T> = {
+  items: T[];
   // The `cursor` of the next page, opaque. Null on the last page.
   nextCursor: string | null;
 };
+
+// `GET /v1/{networkId}/verified-notes`.
+export type VerifiedNotePage = Page<VerifiedNoteSummary>;
+
+// `GET /v1/{networkId}/verified-accounts`.
+export type VerifiedAccountPage = Page<VerifiedAccountSummary>;
 
 // What the 404 of `GET /v1/{networkId}/verified-accounts/{accountId}` or
 // `…/verified-notes/{noteId}` adds to its `error` when the resource is

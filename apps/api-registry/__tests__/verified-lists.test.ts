@@ -1,0 +1,347 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { sql } from "drizzle-orm";
+import { request } from "miden-source-code-verification-test-utils";
+import type {
+  Page,
+  VerifiedAccountPage,
+  VerifiedNotePage,
+} from "miden-source-code-verification-utils/api-registry";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { createApp } from "../src/app.ts";
+import db from "../src/db/index.ts";
+import { createFsMaspStore } from "../src/storage/masp-store.ts";
+import { fakeApiCompile, masmVerified } from "./fake-api-compile.ts";
+
+// In process, with an api-compile that answers the root and the commitment a
+// test asks for: a list needs several records, and there is one account and one
+// note fixture on chain.
+const networkId = "mtst";
+const PLAYGROUND = "miden-playground";
+
+// The nth root, and the nth package's commitment.
+const hexOf = (prefix: string, n: number) => `0x${prefix}${n.toString(16).padStart(62, "0")}`;
+const rootOf = (n: number) => hexOf("aa", n);
+const commitmentOf = (n: number) => hexOf("cc", n);
+
+let dir: string;
+let app: ReturnType<typeof request>;
+let next: { root: string; commitment: string };
+
+beforeEach(async () => {
+  dir = await mkdtemp(path.join(tmpdir(), "masp-store-"));
+  app = request(
+    createApp({
+      maspStore: createFsMaspStore(dir),
+      apiCompile: fakeApiCompile({
+        verify: async ({ project, resourceId }) => ({
+          ...masmVerified(project.files, next.commitment),
+          kind: resourceId === NOTE_ID ? "note" : "account-component",
+          root: next.root,
+        }),
+      }),
+    }),
+  );
+});
+
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+const NOTE_ID = `0x${"cc".repeat(32)}`;
+const ACCOUNT_ID = "0xe69e6ca6e39df1b10c1e5399399feb";
+
+const LISTS = {
+  "verified-notes": { id: { noteId: NOTE_ID }, table: "verified_notes_script", root: "script" },
+  "verified-accounts": {
+    id: { accountId: ACCOUNT_ID },
+    table: "verified_accounts_code",
+    root: "code",
+  },
+} as const;
+type List = keyof typeof LISTS;
+
+// Verifies the root `n` with the package `pkg`, the nth by default.
+const verify = async (
+  list: List,
+  n: number,
+  {
+    pkg = n,
+    source,
+    network = networkId,
+  }: { pkg?: number; source?: string; network?: string } = {},
+) => {
+  next = { root: rootOf(n), commitment: commitmentOf(pkg) };
+  const res = await app.post(`/v1/${network}/${list}`).send({
+    ...LISTS[list].id,
+    files: { "miden-project.toml": `[package]\nname = "package-${pkg}"\n`, "lib.masm": "" },
+    source,
+  });
+  expect(res.body).toEqual({ verified: true });
+};
+
+const get = (list: List, query = "") => app.get(`/v1/${networkId}/${list}${query}`);
+
+const rootsOf = (list: List, page: Page<object>) =>
+  page.items.map((item) => (item as Record<string, unknown>)[LISTS[list].root]);
+
+const listedRoots = async (list: List, query = "") => {
+  const res = await get(list, query);
+  expect(res.status).toBe(200);
+  return rootsOf(list, res.body);
+};
+
+const isoDate = expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:]{8}\.\d{3}Z$/);
+const heavy = /"(files|manifest|readOnly|parameters)":/;
+
+describe.each(["verified-notes", "verified-accounts"] as const)("GET /:networkId/%s", (list) => {
+  it("answers an empty page when nothing was verified", async () => {
+    const res = await get(list);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ items: [], nextCursor: null });
+  });
+
+  it("may be cached for a minute, but not a refusal", async () => {
+    expect((await get(list)).headers["cache-control"]).toBe("public, max-age=60");
+    expect((await get(list, "?limit=0")).headers).not.toHaveProperty("cache-control");
+  });
+
+  it("answers a page at a time, newest first", async () => {
+    for (const n of [1, 2, 3]) {
+      await verify(list, n);
+    }
+
+    const first = await get(list, "?limit=2");
+    expect(first.status).toBe(200);
+    expect(rootsOf(list, first.body)).toEqual([rootOf(3), rootOf(2)]);
+    expect(first.body.nextCursor).toEqual(expect.any(String));
+
+    const second = await get(list, `?limit=2&cursor=${first.body.nextCursor}`);
+    expect(second.status).toBe(200);
+    expect(rootsOf(list, second.body)).toEqual([rootOf(1)]);
+    expect(second.body.nextCursor).toBeNull();
+  });
+
+  it("has no next page after a last page that is full", async () => {
+    await verify(list, 1);
+    const res = await get(list, "?limit=1");
+    expect(rootsOf(list, res.body)).toEqual([rootOf(1)]);
+    expect(res.body.nextCursor).toBeNull();
+  });
+
+  it("answers 20 records by default, and up to 100", async () => {
+    for (let n = 1; n <= 21; n++) {
+      await verify(list, n);
+    }
+    expect(await listedRoots(list)).toHaveLength(20);
+    expect(await listedRoots(list, "?limit=100")).toHaveLength(21);
+  });
+
+  it("skips no record of the same millisecond, or of the same time", async () => {
+    // The first two a few microseconds apart, the third at the second's time.
+    for (const [n, createdAt] of [
+      [1, "2026-12-17 10:00:00.123100"],
+      [2, "2026-12-17 10:00:00.123400"],
+      [3, "2026-12-17 10:00:00.123400"],
+    ] as const) {
+      await verify(list, n);
+      const { table, root } = LISTS[list];
+      await db.execute(
+        sql`update ${sql.identifier(table)} set created_at = ${createdAt} where ${sql.identifier(root)} = ${rootOf(n)}`,
+      );
+    }
+
+    const listed: unknown[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 3; page++) {
+      const res = await get(list, `?limit=1${cursor ? `&cursor=${cursor}` : ""}`);
+      expect(res.status).toBe(200);
+      listed.push(...rootsOf(list, res.body));
+      cursor = res.body.nextCursor;
+    }
+
+    expect(listed.toSorted()).toEqual([rootOf(1), rootOf(2), rootOf(3)]);
+    expect(listed.at(-1)).toBe(rootOf(1));
+    expect(cursor).toBeNull();
+  });
+
+  it("doesn't list a record of another network", async () => {
+    await verify(list, 1, { network: "mdev" });
+    expect(await listedRoots(list)).toEqual([]);
+  });
+
+  it("doesn't list the Playground's records", async () => {
+    await verify(list, 1);
+    await verify(list, 2, { source: PLAYGROUND });
+    expect(await listedRoots(list)).toEqual([rootOf(1)]);
+    expect(await listedRoots(list, `?package=${commitmentOf(2)}`)).toEqual([]);
+  });
+
+  it("lists only the records that use a package, a page at a time", async () => {
+    await verify(list, 1, { pkg: 7 });
+    await verify(list, 2, { pkg: 8 });
+    await verify(list, 3, { pkg: 7 });
+
+    const first = await get(list, `?limit=1&package=${commitmentOf(7)}`);
+    expect(rootsOf(list, first.body)).toEqual([rootOf(3)]);
+    const query = `?limit=1&package=${commitmentOf(7)}&cursor=${first.body.nextCursor}`;
+    const second = await get(list, query);
+    expect(rootsOf(list, second.body)).toEqual([rootOf(1)]);
+    expect(second.body.nextCursor).toBeNull();
+  });
+
+  it("takes a package commitment in either case", async () => {
+    await verify(list, 1);
+    const upper = `0x${commitmentOf(1).slice(2).toUpperCase()}`;
+    expect(await listedRoots(list, `?package=${upper}`)).toEqual([rootOf(1)]);
+  });
+
+  it("answers an empty page for a package it doesn't have", async () => {
+    await verify(list, 1);
+    const res = await get(list, `?package=${commitmentOf(2)}`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ items: [], nextCursor: null });
+  });
+
+  it.each(["0", "101", "-1", "1.5", "ten", "", "1&limit=2"])(
+    "rejects the limit %j",
+    async (limit) => {
+      const res = await get(list, `?limit=${limit}`);
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: "invalid limit" });
+    },
+  );
+
+  const cursorOf = (value: string) => Buffer.from(value).toString("base64url");
+  const id = "00000000-0000-4000-8000-000000000000";
+  const valid = cursorOf(`2026-12-17T10:00:00.123456_${id}`);
+  it.each([
+    ["an empty one", ""],
+    ["one that decodes to something else", cursorOf("nonsense")],
+    ["one with no id", cursorOf("2026-12-17T10:00:00.123456")],
+    ["one with a day that doesn't exist", cursorOf(`2026-02-30T10:00:00.123456_${id}`)],
+    ["one with an hour that doesn't exist", cursorOf(`2026-12-17T25:00:00.123456_${id}`)],
+    ["one sent twice", `${valid}&cursor=${valid}`],
+  ])("rejects an invalid cursor: %s", async (_, cursor) => {
+    const res = await get(list, `?cursor=${cursor}`);
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: "invalid cursor" });
+  });
+
+  it.each([
+    ["an empty one", ""],
+    ["a short one", "0xdeadbeef"],
+    ["a name", "counter-contract"],
+    ["one sent twice", `${commitmentOf(1)}&package=${commitmentOf(1)}`],
+  ])("rejects an invalid package commitment: %s", async (_, commitment) => {
+    const res = await get(list, `?package=${commitment}`);
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: "invalid package commitment" });
+  });
+});
+
+describe("the items of GET /:networkId/verified-notes", () => {
+  it("have the record's key, source, date and package, and nothing heavy", async () => {
+    await verify("verified-notes", 1, { source: "miden-verify" });
+
+    const res = await get("verified-notes");
+
+    // The whole item, so a column added to the answer fails here.
+    expect(res.body).toEqual({
+      items: [
+        {
+          networkId,
+          script: rootOf(1),
+          source: "miden-verify",
+          createdAt: isoDate,
+          package: { name: "package-1", type: "note", commitment: commitmentOf(1) },
+        },
+      ],
+      nextCursor: null,
+    } satisfies VerifiedNotePage);
+    expect(JSON.stringify(res.body)).not.toMatch(heavy);
+  });
+});
+
+describe("the items of GET /:networkId/verified-accounts", () => {
+  const items = async (query = "") =>
+    ((await get("verified-accounts", query)).body as VerifiedAccountPage).items;
+
+  it("have the record's key, date and components, and nothing heavy", async () => {
+    await verify("verified-accounts", 1, { pkg: 1, source: "miden-verify" });
+    await verify("verified-accounts", 1, { pkg: 2 });
+
+    const res = await get("verified-accounts");
+
+    expect(res.body).toEqual({
+      items: [
+        {
+          networkId,
+          code: rootOf(1),
+          createdAt: isoDate,
+          componentCount: 2,
+          components: [
+            {
+              source: "miden-verify",
+              createdAt: isoDate,
+              package: {
+                name: "package-1",
+                type: "account-component",
+                commitment: commitmentOf(1),
+              },
+            },
+            {
+              source: "unknown",
+              createdAt: isoDate,
+              package: {
+                name: "package-2",
+                type: "account-component",
+                commitment: commitmentOf(2),
+              },
+            },
+          ],
+        },
+      ],
+      nextCursor: null,
+    } satisfies VerifiedAccountPage);
+    expect(JSON.stringify(res.body)).not.toMatch(heavy);
+  });
+
+  it("leave out the Playground's components", async () => {
+    await verify("verified-accounts", 1, { pkg: 1, source: PLAYGROUND });
+    await verify("verified-accounts", 1, { pkg: 2 });
+
+    const [account] = await items();
+    expect(account?.componentCount).toBe(1);
+    expect(account?.components.map((component) => component.package.commitment)).toEqual([
+      commitmentOf(2),
+    ]);
+    // The Playground's component uses package 1, and the other one doesn't.
+    expect(await items(`?package=${commitmentOf(1)}`)).toEqual([]);
+    expect(await items(`?package=${commitmentOf(2)}`)).toHaveLength(1);
+  });
+
+  it("show the first 16 components, and count them all", async () => {
+    for (let pkg = 1; pkg <= 17; pkg++) {
+      await verify("verified-accounts", 1, { pkg });
+    }
+
+    const [account] = await items();
+    expect(account?.componentCount).toBe(17);
+    expect(account?.components.map((component) => component.package.commitment)).toEqual(
+      Array.from({ length: 16 }, (_, index) => commitmentOf(index + 1)),
+    );
+    // A package past the 16th is found all the same.
+    expect(await items(`?package=${commitmentOf(17)}`)).toEqual([account]);
+  });
+
+  it("keep the account's place when a Playground component is taken over", async () => {
+    await verify("verified-accounts", 1, { source: PLAYGROUND });
+    await verify("verified-accounts", 2);
+    await verify("verified-accounts", 1);
+    expect(await listedRoots("verified-accounts")).toEqual([rootOf(2), rootOf(1)]);
+  });
+});

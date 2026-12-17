@@ -1,9 +1,6 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { sql } from "drizzle-orm";
 import {
   COUNTER_NOTE_ID,
   editProjectFile,
@@ -11,16 +8,13 @@ import {
   readProjectFiles,
   request,
 } from "miden-source-code-verification-test-utils";
-import type { VerifiedNotePage } from "miden-source-code-verification-utils/api-registry";
 import { procedureExportPaths } from "miden-source-code-verification-utils/manifest";
 import { RUST_PROJECT_ERROR } from "miden-source-code-verification-utils/project";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createApp } from "../src/app.ts";
-import db from "../src/db/index.ts";
 import { type ApiCompile, ApiCompileError } from "../src/lib/api-compile.ts";
-import { createFsMaspStore } from "../src/storage/masp-store.ts";
-import { fakeApiCompile, masmVerified } from "./fake-api-compile.ts";
+import { fakeApiCompile } from "./fake-api-compile.ts";
 
 // The fixtures, deployed by `pnpm generate-fixtures` from the projects in
 // `examples`. The note depends on `../counter-contract`, so the projects are
@@ -296,179 +290,5 @@ describe("GET /:networkId/verified-notes/:noteId with a faked import", () => {
     const res = await app.get(`/v1/${networkId}/verified-notes/${COUNTER_NOTE_ID}`);
     expect(res.status).toBe(status);
     expect(res.body).toEqual({ error });
-  });
-});
-
-describe("GET /:networkId/verified-notes, the list", () => {
-  // In process, with an api-compile that verifies whatever it is sent: there
-  // is one note fixture on chain, and a list needs several records.
-  let dir: string;
-  let app: ReturnType<typeof request>;
-  let verified: number;
-
-  beforeEach(async () => {
-    dir = await mkdtemp(path.join(tmpdir(), "masp-store-"));
-    verified = 0;
-    app = request(
-      createApp({
-        maspStore: createFsMaspStore(dir),
-        apiCompile: fakeApiCompile({
-          // The nth note verified has the nth script root and commitment.
-          verify: async ({ project }) => {
-            verified += 1;
-            return {
-              ...masmVerified(project.files, commitmentOf(verified)),
-              kind: "note",
-              root: scriptOf(verified),
-            };
-          },
-        }),
-      }),
-    );
-  });
-
-  afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
-  });
-
-  const scriptOf = (n: number) => `0x${String(n).padStart(2, "0").repeat(32)}`;
-  const commitmentOf = (n: number) => `0x${`a${n}`.repeat(32)}`;
-
-  const verifyNote = async ({ network = networkId, source }: Record<string, string> = {}) => {
-    const res = await app.post(`/v1/${network}/verified-notes`).send({
-      noteId: `0x${"cc".repeat(32)}`,
-      files: {
-        "miden-project.toml": '[package]\nname = "listed-note"\n',
-        "listed_note.masm": "",
-      },
-      source,
-    });
-    expect(res.body).toEqual({ verified: true });
-  };
-
-  const list = (query = "") => app.get(`/v1/${networkId}/verified-notes${query}`);
-
-  const scriptsOf = (body: VerifiedNotePage) => body.items.map(({ script }) => script);
-
-  it("answers an empty page when nothing was verified", async () => {
-    const res = await list();
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ items: [], nextCursor: null });
-  });
-
-  it("lists the verified notes, newest first, without what is heavy", async () => {
-    await verifyNote();
-    await verifyNote({ source: "miden-verify" });
-
-    const res = await list();
-
-    expect(res.status).toBe(200);
-    // The whole item, so a column added to the answer fails here.
-    expect(res.body).toEqual({
-      items: [
-        {
-          networkId,
-          script: scriptOf(2),
-          source: "miden-verify",
-          createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:]{8}\.\d{3}Z$/),
-          package: { name: "listed-note", type: "note", commitment: commitmentOf(2) },
-        },
-        {
-          networkId,
-          script: scriptOf(1),
-          source: "unknown",
-          createdAt: expect.any(String),
-          package: { name: "listed-note", type: "note", commitment: commitmentOf(1) },
-        },
-      ],
-      nextCursor: null,
-    });
-    expect(JSON.stringify(res.body)).not.toMatch(/"(files|manifest|readOnly|parameters)":/);
-  });
-
-  it("answers a page at a time", async () => {
-    await verifyNote();
-    await verifyNote();
-
-    const res1 = await list("?limit=1");
-    expect(res1.status).toBe(200);
-    expect(scriptsOf(res1.body)).toEqual([scriptOf(2)]);
-    expect(res1.body.nextCursor).toEqual(expect.any(String));
-
-    const res2 = await list(`?limit=1&cursor=${res1.body.nextCursor}`);
-    expect(res2.status).toBe(200);
-    expect(scriptsOf(res2.body)).toEqual([scriptOf(1)]);
-    expect(res2.body.nextCursor).toBeNull();
-  });
-
-  it("skips no note verified in the same millisecond, or at the same time", async () => {
-    await verifyNote();
-    await verifyNote();
-    await verifyNote();
-    // The first two a few microseconds apart, the third at the second's time.
-    for (const [n, createdAt] of [
-      [1, "2026-12-17 10:00:00.123100"],
-      [2, "2026-12-17 10:00:00.123400"],
-      [3, "2026-12-17 10:00:00.123400"],
-    ] as const) {
-      await db.execute(
-        sql`update verified_notes_script set created_at = ${createdAt} where script = ${scriptOf(n)}`,
-      );
-    }
-
-    const listed: string[] = [];
-    let query = "?limit=1";
-    for (let page = 0; page < 3; page++) {
-      const res = await list(query);
-      expect(res.status).toBe(200);
-      listed.push(...scriptsOf(res.body));
-      query = `?limit=1&cursor=${res.body.nextCursor}`;
-    }
-
-    expect(listed.toSorted()).toEqual([scriptOf(1), scriptOf(2), scriptOf(3)]);
-    expect(listed.at(-1)).toBe(scriptOf(1));
-    expect(query).toBe("?limit=1&cursor=null");
-  });
-
-  it("doesn't list a note verified on another network", async () => {
-    await verifyNote({ network: otherNetworkId });
-
-    const res = await list();
-
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ items: [], nextCursor: null });
-  });
-
-  it("doesn't list the Playground's notes", async () => {
-    await verifyNote();
-    await verifyNote({ source: "miden-playground" });
-
-    const res = await list();
-
-    expect(res.status).toBe(200);
-    expect(scriptsOf(res.body)).toEqual([scriptOf(1)]);
-  });
-
-  it.each(["0", "101", "-1", "1.5", "ten", "", "1&limit=2"])(
-    "rejects the limit %j",
-    async (limit) => {
-      const res = await list(`?limit=${limit}`);
-      expect(res.status).toBe(400);
-      expect(res.body).toEqual({ error: "invalid limit" });
-    },
-  );
-
-  const cursorOf = (value: string) => Buffer.from(value).toString("base64url");
-  const id = "00000000-0000-4000-8000-000000000000";
-  it.each([
-    ["an empty one", ""],
-    ["one that decodes to something else", cursorOf("nonsense")],
-    ["one with no id", cursorOf("2026-12-17T10:00:00.123456")],
-    ["one with a day that doesn't exist", cursorOf(`2026-02-30T10:00:00.123456_${id}`)],
-    ["one with an hour that doesn't exist", cursorOf(`2026-12-17T25:00:00.123456_${id}`)],
-  ])("rejects an invalid cursor: %s", async (_, cursor) => {
-    const res = await list(`?cursor=${cursor}`);
-    expect(res.status).toBe(400);
-    expect(res.body).toEqual({ error: "invalid cursor" });
   });
 });

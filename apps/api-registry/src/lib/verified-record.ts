@@ -1,27 +1,30 @@
+import { and, eq, ne } from "drizzle-orm";
 import { EmptyFilter } from "drizzle-orm/relations";
 import type { ImportedResource } from "miden-source-code-verification-utils/api-compile";
 import type {
   Package,
+  PackageSummary,
   StandardResource,
   VerifiedAccount,
   VerifiedAccountById,
   VerifiedAccountComponent,
+  VerifiedAccountPage,
   VerifiedNote,
   VerifiedNoteById,
   VerifiedNotePage,
-  VerifiedNoteSummary,
 } from "miden-source-code-verification-utils/api-registry";
 import { HttpError } from "miden-source-code-verification-utils/http-errors";
 import { hasValidId } from "miden-source-code-verification-utils/resource-id";
 
 import db from "../db/index.ts";
-import type {
-  packagesTable,
-  verifiedAccountCodeTable,
+import {
+  type packagesTable,
+  type verifiedAccountCodeTable,
   verifiedAccountComponentTable,
-  verifiedNoteScriptTable,
+  type verifiedNoteScriptTable,
 } from "../db/schema.ts";
 import { type ApiCompile, ApiCompileError } from "./api-compile.ts";
+import { cursorCreatedAt, isAfter, type PageRequest, toPage } from "./page.ts";
 import { PLAYGROUND_SOURCE } from "./playground.ts";
 import type { Resource } from "./verify-resource.ts";
 
@@ -157,98 +160,128 @@ const readVerifiedNote = async (networkId: string, script: string): Promise<Veri
   return toVerifiedNote(row);
 };
 
-// Where a page of a list ended: the creation time and id of its last record.
-// The time is to the microsecond, as Postgres stores it. A `Date` holds
-// milliseconds, so a cursor made from one would skip the records created
-// earlier in the same millisecond.
-type Cursor = { createdAt: string; id: string };
+// The columns a list reads of a package, and no more: its sources and manifest
+// are heavy.
+const PACKAGE_SUMMARY_COLUMNS = { name: true, type: true, commitment: true } as const;
 
-const CURSOR_PATTERN =
-  /^([1-9]\d{3}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3})\d{3}_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-
-const encodeCursor = ({ createdAt, id }: Cursor) =>
-  Buffer.from(`${createdAt}_${id}`).toString("base64url");
-
-/**
- * Reads back the `nextCursor` of a page. Returns `undefined` when the value
- * isn't one, or names a time that doesn't exist, which Postgres would refuse.
- */
-export const parseCursor = (value: string): Cursor | undefined => {
-  const decoded = Buffer.from(value, "base64url").toString();
-  const milliseconds = CURSOR_PATTERN.exec(decoded)?.[1];
-  if (milliseconds === undefined) {
-    return undefined;
-  }
-  const time = new Date(`${milliseconds}Z`);
-  if (Number.isNaN(time.getTime()) || time.toISOString() !== `${milliseconds}Z`) {
-    return undefined;
-  }
-  const [createdAt = "", id = ""] = decoded.split("_");
-  return { createdAt, id };
-};
-
-// The columns a list reads of a note and its package, and no more: a package's
-// sources and manifest are heavy.
-type NoteSummaryRow = Pick<NoteRow, "networkId" | "script" | "source" | "createdAt"> & {
-  package: Pick<PackageRow, "name" | "type" | "commitment">;
-};
-
-const toVerifiedNoteSummary = (row: NoteSummaryRow): VerifiedNoteSummary => ({
-  networkId: row.networkId,
-  script: row.script,
-  source: row.source,
-  createdAt: row.createdAt.toISOString(),
-  package: {
-    name: row.package.name,
-    type: row.package.type,
-    commitment: row.package.commitment,
-  },
+const toPackageSummary = ({
+  name,
+  type,
+  commitment,
+}: Pick<PackageRow, keyof typeof PACKAGE_SUMMARY_COLUMNS>): PackageSummary => ({
+  name,
+  type,
+  commitment,
 });
 
-/**
- * A page of at most `limit` verified notes of `networkId`, the most recently
- * verified first, from where `cursor` ended, or from the start without one.
- * The Miden Playground's records are left out: cleanup deletes them after a
- * day.
- */
-export const listVerifiedNotes = async ({
-  networkId,
-  limit,
-  cursor,
-}: {
-  networkId: string;
-  limit: number;
-  cursor?: Cursor;
-}): Promise<VerifiedNotePage> => {
+// A record of any source but the Miden Playground, whose records are never
+// listed: cleanup deletes them after a day.
+const LISTED_SOURCE = { ne: PLAYGROUND_SOURCE } as const;
+
+// What a list's `package` narrows it to: nothing without one, and `undefined`
+// for a package the registry doesn't have, which no record uses.
+const packageFilter = async (
+  commitment: string | undefined,
+): Promise<{ packageId?: string } | undefined> => {
+  if (commitment === undefined) {
+    return {};
+  }
+  const row = await db.query.packagesTable.findFirst({
+    columns: { id: true },
+    where: { commitment },
+  });
+  return row && { packageId: row.id };
+};
+
+/** A page of the verified notes of `networkId`, newest first. */
+export const listVerifiedNotes = async (
+  networkId: string,
+  { limit, cursor, packageCommitment }: PageRequest,
+): Promise<VerifiedNotePage> => {
+  const usesPackage = await packageFilter(packageCommitment);
+  if (!usesPackage) {
+    return { items: [], nextCursor: null };
+  }
   const rows = await db.query.verifiedNoteScriptTable.findMany({
     columns: { id: true, networkId: true, script: true, source: true, createdAt: true },
-    extras: {
-      cursorCreatedAt: (table, { sql }) =>
-        sql<string>`to_char(${table.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
-    },
-    with: { package: { columns: { name: true, type: true, commitment: true } } },
+    extras: { cursorCreatedAt },
+    with: { package: { columns: PACKAGE_SUMMARY_COLUMNS } },
     where: {
       networkId,
-      source: { ne: PLAYGROUND_SOURCE },
-      // Compared as a row, so that an index on both columns finds the page.
-      RAW: cursor
-        ? (table, { sql }) =>
-            sql`(${table.createdAt}, ${table.id}) < (${cursor.createdAt}::timestamp, ${cursor.id}::uuid)`
-        : EmptyFilter,
+      source: LISTED_SOURCE,
+      ...usesPackage,
+      RAW: cursor ? isAfter(cursor) : EmptyFilter,
     },
     orderBy: { createdAt: "desc", id: "desc" },
-    // One more than the page, to know whether another follows.
     limit: limit + 1,
   });
-  const page = rows.slice(0, limit);
-  const last = page.at(-1);
-  return {
-    items: page.map(toVerifiedNoteSummary),
-    nextCursor:
-      last && rows.length > limit
-        ? encodeCursor({ createdAt: last.cursorCreatedAt, id: last.id })
-        : null,
-  };
+  return toPage(rows, limit, (row) => ({
+    networkId: row.networkId,
+    script: row.script,
+    source: row.source,
+    createdAt: row.createdAt.toISOString(),
+    package: toPackageSummary(row.package),
+  }));
+};
+
+// How many components a listed account shows. An account can gain one for
+// every new package name, so their number has no bound.
+const MAX_LISTED_COMPONENTS = 16;
+
+/**
+ * A page of the verified accounts of `networkId`, newest first: those with a
+ * component that isn't the Playground's, and that uses the package when one is
+ * given. Each is listed with its other components too.
+ */
+export const listVerifiedAccounts = async (
+  networkId: string,
+  { limit, cursor, packageCommitment }: PageRequest,
+): Promise<VerifiedAccountPage> => {
+  const usesPackage = await packageFilter(packageCommitment);
+  if (!usesPackage) {
+    return { items: [], nextCursor: null };
+  }
+  const rows = await db.query.verifiedAccountCodeTable.findMany({
+    columns: { id: true, networkId: true, code: true, createdAt: true },
+    extras: {
+      cursorCreatedAt,
+      componentCount: (table) =>
+        db.$count(
+          verifiedAccountComponentTable,
+          and(
+            eq(verifiedAccountComponentTable.verifiedAccountId, table.id),
+            ne(verifiedAccountComponentTable.source, PLAYGROUND_SOURCE),
+          ),
+        ),
+    },
+    with: {
+      verifiedAccountComponents: {
+        columns: { source: true, createdAt: true },
+        with: { package: { columns: PACKAGE_SUMMARY_COLUMNS } },
+        where: { source: LISTED_SOURCE },
+        orderBy: { createdAt: "asc", id: "asc" },
+        limit: MAX_LISTED_COMPONENTS,
+      },
+    },
+    where: {
+      networkId,
+      verifiedAccountComponents: { source: LISTED_SOURCE, ...usesPackage },
+      RAW: cursor ? isAfter(cursor) : EmptyFilter,
+    },
+    orderBy: { createdAt: "desc", id: "desc" },
+    limit: limit + 1,
+  });
+  return toPage(rows, limit, (row) => ({
+    networkId: row.networkId,
+    code: row.code,
+    createdAt: row.createdAt.toISOString(),
+    componentCount: row.componentCount,
+    components: row.verifiedAccountComponents.map((component) => ({
+      source: component.source,
+      createdAt: component.createdAt.toISOString(),
+      package: toPackageSummary(component.package),
+    })),
+  }));
 };
 
 /**
