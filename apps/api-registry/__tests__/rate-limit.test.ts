@@ -164,18 +164,19 @@ describe("the registry's rate limit", () => {
   });
 });
 
-// In process and without a database: an invalid `limit` is refused before any
-// query, so it tells a read that was let through.
-describe("the registry's limit on reads of the lists", () => {
+// In process and without a database: an invalid `limit` or commitment is refused
+// before any query, so it tells a read that was let through.
+describe("the registry's limit on reads of the lists and the package lookup", () => {
   const lists = ["/v1/mtst/verified-accounts", "/v1/mtst/verified-notes"];
+  const reads = [...lists.map((list) => `${list}?limit=0`), "/v1/packages/nonsense"];
   const refuse = () =>
     vi.fn<RateLimiter["take"]>(async () => ({ ok: false, retryAfterSeconds: 42 }));
   const setUp = (options: Parameters<typeof createApp>[0]) =>
     request(createApp({ apiCompile: fakeApiCompile(), ...options }));
 
-  it.each(lists)("answers 429 with Retry-After: %s", async (list) => {
+  it.each(reads)("answers 429 with Retry-After: %s", async (read) => {
     const res = await setUp({ readRateLimiter: { take: refuse() } })
-      .get(list)
+      .get(read)
       .set("Origin", "https://example.com");
     expect(res.status).toBe(429);
     expect(res.body).toEqual({ error: "too many requests, retry later" });
@@ -185,14 +186,14 @@ describe("the registry's limit on reads of the lists", () => {
     expect(res.headers).toHaveProperty("access-control-allow-origin");
   });
 
-  it("gives both lists one budget", async () => {
-    const limiter = createMemoryRateLimiter({ max: 2, windowMs: 60_000 });
+  it("gives them all one budget", async () => {
+    const limiter = createMemoryRateLimiter({ max: 3, windowMs: 60_000 });
     const app = setUp({ readRateLimiter: limiter });
     const statuses: number[] = [];
-    for (const list of [...lists, ...lists]) {
-      statuses.push((await app.get(`${list}?limit=0`)).status);
+    for (const read of [...reads, ...reads]) {
+      statuses.push((await app.get(read)).status);
     }
-    expect(statuses).toEqual([400, 400, 429, 429]);
+    expect(statuses).toEqual([400, 400, 400, 429, 429, 429]);
   });
 
   it("limits no verification and no other read", async () => {

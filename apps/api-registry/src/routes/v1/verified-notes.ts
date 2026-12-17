@@ -4,7 +4,8 @@ import { hasValidId } from "miden-source-code-verification-utils/resource-id";
 
 import { abortOnClose } from "../../lib/abort-on-close.ts";
 import { getApiCompile } from "../../lib/api-compile.ts";
-import { LIST_CACHE_CONTROL, parsePageRequest } from "../../lib/page.ts";
+import { BRIEF_CACHE_CONTROL } from "../../lib/constants.ts";
+import { parsePageRequest } from "../../lib/page.ts";
 import { parseRoot } from "../../lib/roots.ts";
 import {
   findVerifiedRecord,
@@ -234,7 +235,7 @@ router.get("/:networkId/verified-notes", async (req, res) => {
     return;
   }
   const page = await listVerifiedNotes(req.params.networkId, parsed.request);
-  res.set("Cache-Control", LIST_CACHE_CONTROL).json(page);
+  res.set("Cache-Control", BRIEF_CACHE_CONTROL).json(page);
 });
 
 /**

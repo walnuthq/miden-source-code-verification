@@ -389,7 +389,8 @@ import { createFsMaspStore, type MaspStore } from "./storage/masp-store.ts";
  *     PackageSummary:
  *       type: object
  *       description: >
- *         A package as the lists name it, without its sources or its manifest.
+ *         A package as the lists and the package lookup name it, without its
+ *         sources or its manifest.
  *       properties:
  *         name:
  *           type: string
@@ -476,6 +477,47 @@ import { createFsMaspStore, type MaspStore } from "./storage/masp-store.ts";
  *             $ref: '#/components/schemas/VerifiedAccountSummary'
  *         nextCursor:
  *           $ref: '#/components/schemas/NextCursor'
+ *     PackageUse:
+ *       description: >
+ *         A package, and how many verified records use it on each network.
+ *       allOf:
+ *         - $ref: '#/components/schemas/PackageSummary'
+ *         - type: object
+ *           properties:
+ *             entrypoint:
+ *               type: [string, "null"]
+ *               description: >
+ *                 The project directory the package was built from (`.` for the
+ *                 root). Null only on a package from before it was stored.
+ *             builtWith:
+ *               type: [string, "null"]
+ *               description: >
+ *                 The versions the assembler that built the package was built
+ *                 with, when known.
+ *             createdAt:
+ *               type: string
+ *               format: date-time
+ *               description: When the registry recorded the package.
+ *             usedBy:
+ *               type: array
+ *               description: >
+ *                 The networks with a verified record that uses the package, in
+ *                 the order of `networkId`. The records the Miden Playground
+ *                 verified are not counted, so it is empty for a package that
+ *                 only they use.
+ *               items:
+ *                 type: object
+ *                 properties:
+ *                   networkId:
+ *                     type: string
+ *                   verifiedAccounts:
+ *                     type: integer
+ *                     description: >
+ *                       How many verified accounts have a component that uses
+ *                       the package.
+ *                   verifiedNotes:
+ *                     type: integer
+ *                     description: How many verified notes use the package.
  *     NextCursor:
  *       type: [string, "null"]
  *       description: The `cursor` of the next page, null on the last one.
@@ -527,9 +569,10 @@ import { createFsMaspStore, type MaspStore } from "./storage/masp-store.ts";
  *                 type: string
  *     ReadRateLimited:
  *       description: >
- *         The client read too many pages of the lists (`too many requests, retry
- *         later`). Only the lists have this limit, which verifications don't
- *         count against. Retry after the number of seconds in `Retry-After`.
+ *         The client read the lists and the package lookup too many times (`too
+ *         many requests, retry later`). Only they have this limit, which they
+ *         share and verifications don't count against. Retry after the number
+ *         of seconds in `Retry-After`.
  *       headers:
  *         Retry-After:
  *           description: Seconds to wait before retrying.
@@ -605,8 +648,13 @@ type CreateAppOptions = {
 };
 
 // The reads that are limited, against one budget: the lists, which make walking
-// the registry cheap. A lookup by id or by root, or a `.masp`, is not.
-const LIMITED_READS = ["/v1/:networkId/verified-accounts", "/v1/:networkId/verified-notes"];
+// the registry cheap, and the package lookup, which counts records. A lookup by
+// id or by root, or a `.masp`, is not.
+const LIMITED_READS = [
+  "/v1/:networkId/verified-accounts",
+  "/v1/:networkId/verified-notes",
+  "/v1/packages/:commitment",
+];
 
 export const createApp = ({
   requestDbFactory,
