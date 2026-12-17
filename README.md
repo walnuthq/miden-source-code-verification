@@ -24,7 +24,7 @@ That `(networkId, code)` pair is the registry's real key, so it's addressable di
 - `limit` is the page's size, from 1 to 100, 20 by default. `cursor` is the previous page's `nextCursor`, which is `null` on the last page. `package` is a package commitment, to list only the records that use that package. An invalid one answers `400`.
 - An item has the record's root, date and source, and its packages' names, types and commitments, without their sources. An account shows its first 16 components, each with its own source, and a `componentCount`.
 - The Miden Playground's records are never listed ([ADR 0017](docs/adr/0017-verified-records-are-listed-by-page.md)).
-- A page may be cached for a minute, and the lists have a [rate limit](#rate-limiting) of their own.
+- A page may be cached for a minute, and the lists have a [rate limit](#rate-limiting), separate from the one on verifications.
 
 `GET /v1/packages/{commitment}` answers what a package is, without its sources, and how many verified accounts and notes use it on each network (`usedBy`). It has no network, since a package is the same on all of them. The records themselves come from the lists, with `package`. The Playground's records aren't counted, so `usedBy` is empty for a package that only they use. The answer may be cached for a minute, and shares the lists' rate limit.
 

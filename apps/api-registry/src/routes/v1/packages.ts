@@ -2,9 +2,10 @@ import { Router } from "express";
 import { maspDownloadName, parseMaspKey } from "miden-source-code-verification-utils/api-registry";
 import { HttpError } from "miden-source-code-verification-utils/http-errors";
 
-import { getPackage, getPackageUse } from "../../db/packages.ts";
+import { getPackage } from "../../db/packages.ts";
 import { BRIEF_CACHE_CONTROL } from "../../lib/constants.ts";
 import { parseRoot } from "../../lib/roots.ts";
+import { getPackageUse } from "../../lib/verified-record.ts";
 import { getMaspStore } from "../../storage/masp-store.ts";
 
 const router: Router = Router();
