@@ -30,8 +30,8 @@ export type PackageSources = {
 };
 
 // The Download Sources archive's file name, e.g.
-// `mtst-0xad41ad8e-counter-contract.zip`: the network and an ID prefix keep the
-// same package downloaded from two resources apart.
+// `mtst-0xad41ad8e-counter-contract.zip`: the network and a prefix of the
+// resource ID or root keep the same package downloaded from two records apart.
 export function sourcesArchiveName({
   networkId,
   id,

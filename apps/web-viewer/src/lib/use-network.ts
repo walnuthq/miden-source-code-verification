@@ -7,41 +7,33 @@ import {
 import { useCallback } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
+import { searchOnNetwork } from "@/lib/list-pages";
+
 // `?network=` for a non-default network, and nothing for the default, to keep
 // URLs clean.
 export const networkSearch = (network: NetworkId) =>
   network === DEFAULT_NETWORK ? "" : `?network=${network}`;
 
 // The selected network lives in the URL, so deep links and reloads carry it:
-// a resource page's `:networkId` segment, or `?network=` elsewhere. Switching
-// on a resource page opens the same resource on the other network.
+// a record page's `:networkId` segment, or `?network=` elsewhere. Switching on a
+// record page opens the same resource or root on the other network.
 export function useNetwork() {
   const { networkId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const onResourcePage = isNetworkId(networkId);
-  const network = onResourcePage ? networkId : parseNetwork(searchParams.get("network"));
+  const onRecordPage = isNetworkId(networkId);
+  const network = onRecordPage ? networkId : parseNetwork(searchParams.get("network"));
 
   const setNetwork = useCallback(
     (next: NetworkId) => {
-      if (onResourcePage) {
+      if (onRecordPage) {
         navigate(pathname.replace(/^\/[^/]+/, `/${next}`));
         return;
       }
-      setSearchParams(
-        (params) => {
-          if (next === DEFAULT_NETWORK) {
-            params.delete("network");
-          } else {
-            params.set("network", next);
-          }
-          return params;
-        },
-        { replace: true },
-      );
+      setSearchParams((params) => searchOnNetwork(params, next), { replace: true });
     },
-    [onResourcePage, pathname, navigate, setSearchParams],
+    [onRecordPage, pathname, navigate, setSearchParams],
   );
 
   return [network, setNetwork] as const;

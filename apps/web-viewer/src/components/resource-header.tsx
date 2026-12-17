@@ -184,3 +184,47 @@ function VerificationStatusBadge({ status }: { status: VerificationStatus }) {
     </Badge>
   );
 }
+
+// Top of the page of a verified record looked up by its root (and of its 404
+// page), laid out like `ResourceHeader`. No ID, address or explorer link, as a
+// root names no one resource. A verified note's root is its whole script, which
+// its package matched; how much of an account's code its packages account for
+// can't be told from the root, so `verified` claims nothing for an account.
+export function RootHeader({
+  kind,
+  root,
+  networkName,
+  verified = false,
+}: {
+  kind: "account" | "note";
+  root: string;
+  networkName: string;
+  verified?: boolean;
+}) {
+  const isVerifiedNote = kind === "note" && verified;
+  const fields: DetailField[] = [
+    {
+      label: kind === "account" ? "Account Code Root" : "Note Script Root",
+      icon: Hash,
+      value: root,
+      copyable: true,
+    },
+    { label: "Network", icon: Globe, value: networkName },
+  ];
+  if (isVerifiedNote) {
+    fields.push({
+      label: "Verification Status",
+      icon: ShieldCheck,
+      value: <VerificationStatusBadge status={{ verified: 1, total: 1 }} />,
+    });
+  }
+  const label = kind === "account" ? "Account Code" : "Note Script";
+  return (
+    <header className="mt-3 mb-2 flex flex-col gap-3">
+      <h1 className="text-lg font-semibold md:text-xl">
+        {isVerifiedNote ? `Verified ${label}` : label}
+      </h1>
+      <DetailsCard fields={fields} />
+    </header>
+  );
+}
