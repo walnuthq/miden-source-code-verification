@@ -47,12 +47,13 @@ jobs:
       # migration stops the job with nothing deployed. Already-applied
       # migrations are skipped. The old code keeps serving on the new schema
       # until the deploy finishes, so migrations must stay compatible with it
-      # (see "Database migrations" in the README).
+      # (see "Database migrations" in the README). The token needs D1 Edit.
       - name: Migrate the database
-        working-directory: apps/api-registry
+        working-directory: apps/api-registry-cloudflare
         run: pnpm db:migrate
         env:
-          DATABASE_URL: ${{ secrets.REGISTRY_DATABASE_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Deploy api-registry to Cloudflare
         working-directory: apps/api-registry-cloudflare

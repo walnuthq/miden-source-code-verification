@@ -1,0 +1,13 @@
+// For the tests alone: a Worker with nothing but the registry's D1 binding,
+// which `getPlatformProxy` serves from a local database kept in memory.
+{
+  "name": "api-registry-d1-tests",
+  "compatibility_date": "2026-09-25",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "miden-source-code-verification-registry",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+    },
+  ],
+}

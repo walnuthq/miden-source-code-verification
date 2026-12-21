@@ -1,11 +1,11 @@
 import { httpServerHandler } from "cloudflare:node";
 import { createApp } from "miden-source-code-verification-api-registry/app";
-import { createDb } from "miden-source-code-verification-api-registry/db";
 import {
   readLimit,
   verificationLimit,
 } from "miden-source-code-verification-api-registry/rate-limit";
 
+import { createD1Database } from "./d1-database";
 import { createR2MaspStore } from "./r2-masp-store";
 import { createDurableObjectRateLimiter, type VerificationCounter } from "./verification-counter";
 
@@ -14,19 +14,13 @@ export { VerificationCounter } from "./verification-counter";
 
 // Cloudflare Workers entrypoint: run the vendor-neutral Express app from
 // `miden-source-code-verification-api-registry` on top of the Workers Node-compat
-// HTTP server.
-//
-// Workers cannot reuse a database connection across requests (a socket is bound
-// to the I/O context of the request that opened it), so we open a fresh
-// connection per request through Hyperdrive and let the app dispose it when the
-// response closes. Hyperdrive keeps the upstream Postgres connections warm at the
-// edge, so this stays cheap and avoids exhausting the origin database.
+// HTTP server, with its records in D1 and its artifacts in R2.
 const PORT = Number(process.env.PORT ?? "8081");
 
-// `env` (and therefore the Hyperdrive, R2 and Durable Object bindings) is only
+// `env` (and therefore the D1, R2 and Durable Object bindings) is only
 // available per request, not at module load. Capture them on first request —
 // they are stable for the lifetime of the isolate.
-let connectionString: string | undefined;
+let d1: D1Database | undefined;
 let maspBucket: R2Bucket | undefined;
 let verificationCounters: DurableObjectNamespace<VerificationCounter> | undefined;
 
@@ -38,12 +32,12 @@ const getVerificationCounters = () => {
 };
 
 const app = createApp({
-  requestDbFactory: () => {
-    if (!connectionString) {
-      throw new Error("Hyperdrive connection string not initialized");
+  db: createD1Database(() => {
+    if (!d1) {
+      throw new Error("D1 database not initialized");
     }
-    return createDb(connectionString);
-  },
+    return d1;
+  }),
   maspStore: createR2MaspStore(() => {
     if (!maspBucket) {
       throw new Error("R2 MASP bucket not initialized");
@@ -66,7 +60,7 @@ if (!fetchHandler) {
 
 export default {
   fetch(request, env, ctx) {
-    connectionString ??= env.HYPERDRIVE.connectionString;
+    d1 ??= env.DB;
     maspBucket ??= env.MASP_BUCKET;
     verificationCounters ??= env.VERIFICATION_COUNTER;
     return fetchHandler(request, env, ctx);

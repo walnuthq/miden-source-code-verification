@@ -340,7 +340,7 @@ const apiRegistry: ServiceDefinition = {
   name: "api-registry",
   description: "Registry of verified accounts, notes and their source packages.",
   url: API_REGISTRY_URL,
-  // `GET /` only echoes env vars and never touches Postgres, so these four
+  // `GET /` only echoes env vars and never touches the database, so these four
   // record lookups are what actually prove the registry can serve. All four are
   // network-scoped; the by-root pair is a pure database read, the by-id pair
   // additionally calls api-compile to resolve the on-chain root first (see

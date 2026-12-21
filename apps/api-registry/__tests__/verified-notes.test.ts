@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
 import { type ApiCompile, ApiCompileError } from "../src/lib/api-compile.ts";
 import { fakeApiCompile } from "./fake-api-compile.ts";
+import { useRegistry } from "./registry.ts";
 
 // The fixtures, deployed by `pnpm generate-fixtures` from the projects in
 // `examples`. The note depends on `../counter-contract`, so the projects are
@@ -25,8 +26,9 @@ const examplesDir = path.resolve(__dirname, "../../api-compile/examples");
 const ENTRYPOINT = "counter-note";
 const noteMasm = "counter-note/counter_note.masm";
 
-const apiUrl = process.env.API_URL ?? "http://localhost:8081";
-const apiV1 = request(`${apiUrl}/v1`);
+// In process, with the real api-compile, which reads the fixtures on Testnet.
+const registry = useRegistry();
+const { apiV1 } = registry;
 
 const networkId = process.env.NETWORK_ID ?? "mtst";
 
@@ -223,7 +225,7 @@ describe("GET /:networkId/verified-notes/:noteId with a faked import", () => {
   // In process, with an api-compile whose import answers as set: the other
   // tests query the running registry, whose api-compile is real.
   const appWhoseImport = (importResource: ApiCompile["importResource"]) =>
-    request(createApp({ apiCompile: fakeApiCompile({ importResource }) }));
+    request(createApp({ db: registry.db(), apiCompile: fakeApiCompile({ importResource }) }));
   const appWhoseImportFails = (error: ApiCompileError) =>
     appWhoseImport(() => Promise.reject(error));
 

@@ -12,8 +12,4 @@ export const createR2MaspStore = (getBucket: () => R2Bucket): MaspStore => ({
     const object = await getBucket().get(maspKey(commitment));
     return object ? new Uint8Array(await object.arrayBuffer()) : null;
   },
-  async delete(commitment) {
-    // An absent key is no error.
-    await getBucket().delete(maspKey(commitment));
-  },
 });

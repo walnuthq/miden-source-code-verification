@@ -88,3 +88,4 @@ CLAUDE.local.md
 
 # api-registry local MASP store
 .masp/
+.data/

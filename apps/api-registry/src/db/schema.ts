@@ -1,14 +1,5 @@
-import {
-  index,
-  jsonb,
-  pgEnum,
-  pgTable,
-  text,
-  timestamp,
-  uniqueIndex,
-  uuid,
-  varchar,
-} from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { check, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import {
   type Manifest,
   type ProcedureParameters,
@@ -16,42 +7,57 @@ import {
   TARGET_TYPES,
 } from "miden-source-code-verification-utils/manifest";
 
-// The kind of a package: `miden-mast-package`'s `TargetType`, from the same
-// list that types a manifest dependency's `kind`.
-export const packageTypeEnum = pgEnum("package_type", TARGET_TYPES);
+// SQLite has no column types for these, so each is spelled once here.
 
-export const packagesTable = pgTable(
+// A row's id: a lowercase UUID, made in code. As text it sorts as Postgres's
+// `uuid` did, which the lists' cursors rely on.
+const id = () =>
+  text()
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID());
+
+// A time, to the millisecond, set in code: SQLite's own clock has no
+// millisecond that Drizzle reads back as a `Date`.
+const time = (name: string) =>
+  integer(name, { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date());
+
+// A commitment or a root: 32 bytes of hex.
+const NO_COMMITMENT = "0x0000000000000000000000000000000000000000000000000000000000000000";
+
+export const packagesTable = sqliteTable(
   "packages",
   {
-    id: uuid().primaryKey().defaultRandom(),
-    name: varchar({ length: 255 }).notNull().default(""),
-    type: packageTypeEnum().notNull().default("account-component"),
+    id: id(),
+    name: text().notNull().default(""),
+    // The kind of a package: `miden-mast-package`'s `TargetType`, from the same
+    // list that types a manifest dependency's `kind`.
+    type: text({ enum: TARGET_TYPES }).notNull().default("account-component"),
     // The sources, keyed by project-relative path (the project as sent), and
     // the manifest, as api-compile answers them.
     // Typed after the `{}` defaults, which predate both being required: an
     // insert always supplies them.
-    files: jsonb().notNull().default({}).$type<Record<string, string>>(),
-    commitment: varchar({ length: 66 })
-      .notNull()
-      .default("0x0000000000000000000000000000000000000000000000000000000000000000"),
-    manifest: jsonb().notNull().default({}).$type<Manifest>(),
+    files: text({ mode: "json" }).notNull().default({}).$type<Record<string, string>>(),
+    commitment: text().notNull().default(NO_COMMITMENT),
+    manifest: text({ mode: "json" }).notNull().default({}).$type<Manifest>(),
     // The project directory within `files` the package was built from (`.` for
     // the root). Null on rows from before it was recorded.
     entrypoint: text(),
     // The toolchain of the build: api-compile's `builtWith` (the assembler's
     // crate versions). Null when unknown.
-    builtWith: varchar("built_with", { length: 64 }),
+    builtWith: text("built_with"),
     // Whether each exported procedure is read-only, by export path, as
     // api-compile reads it from the package (`ReadOnlyProcedures`). Without a
     // default, like `networkId`, so an insert that forgets it fails to compile.
-    readOnly: jsonb("read_only").$type<ReadOnlyProcedures>().notNull(),
+    readOnly: text("read_only", { mode: "json" }).$type<ReadOnlyProcedures>().notNull(),
     // Each exported procedure's parameter names and types, as api-compile
     // reads them from the MASM source (`ProcedureParameters`): `{}` when it
     // couldn't. Without a default, like `readOnly`, so an insert that forgets
     // it fails to compile.
-    parameters: jsonb().$type<ProcedureParameters>().notNull(),
-    createdAt: timestamp("created_at").notNull().defaultNow(),
-    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+    parameters: text({ mode: "json" }).$type<ProcedureParameters>().notNull(),
+    createdAt: time("created_at"),
+    updatedAt: time("updated_at"),
   },
   (table) => [
     // One row per package, for its one artifact, keyed by commitment.
@@ -59,23 +65,25 @@ export const packagesTable = pgTable(
     // again, at the same time or not, uses its row. It also backs every lookup
     // by commitment: `getPackage` and the artifact routes.
     uniqueIndex("packages_commitment_idx").on(table.commitment),
+    check(
+      "packages_type_check",
+      sql.raw(`"type" in (${TARGET_TYPES.map((type) => `'${type}'`).join(", ")})`),
+    ),
   ],
 );
 
-export const verifiedAccountCodeTable = pgTable(
+export const verifiedAccountCodeTable = sqliteTable(
   "verified_accounts_code",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: id(),
     // A code root only means something within a network, so records are keyed on
     // the pair. Deliberately without a default, unlike the other scalars here: a
     // default would silently mis-key a record, and omitting it makes `networkId`
     // required in the insert type so a forgotten call site fails to compile.
-    networkId: varchar("network_id", { length: 16 }).notNull(),
-    code: varchar({ length: 66 })
-      .notNull()
-      .default("0x0000000000000000000000000000000000000000000000000000000000000000"),
-    createdAt: timestamp("created_at").notNull().defaultNow(),
-    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+    networkId: text("network_id").notNull(),
+    code: text().notNull().default(NO_COMMITMENT),
+    createdAt: time("created_at"),
+    updatedAt: time("updated_at"),
   },
   (table) => [
     // The registry's real key. Unique so that two concurrent verifications of
@@ -94,26 +102,24 @@ export const verifiedAccountCodeTable = pgTable(
   ],
 );
 
-export const verifiedAccountComponentTable = pgTable(
+export const verifiedAccountComponentTable = sqliteTable(
   "verified_account_components",
   {
-    id: uuid().primaryKey().defaultRandom(),
-    verifiedAccountId: uuid("verified_account_id")
+    id: id(),
+    verifiedAccountId: text("verified_account_id")
       .notNull()
       .references(() => verifiedAccountCodeTable.id, { onDelete: "cascade" }),
-    packageId: uuid("package_id")
+    packageId: text("package_id")
       .notNull()
       .references(() => packagesTable.id, { onDelete: "cascade" }),
-    packageCommitment: varchar({ length: 66 })
-      .notNull()
-      .default("0x0000000000000000000000000000000000000000000000000000000000000000"),
+    packageCommitment: text().notNull().default(NO_COMMITMENT),
     // The client that verified this component. Kept here rather than on the
     // account code, which later components are verified into, or on the
     // package, which is shared by every resource compiled to the same
     // commitment.
     source: text().notNull().default("unknown"),
-    createdAt: timestamp("created_at").notNull().defaultNow(),
-    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+    createdAt: time("created_at"),
+    updatedAt: time("updated_at"),
   },
   (table) => [
     // One component per package in an account code. A conflict on it is the
@@ -129,24 +135,20 @@ export const verifiedAccountComponentTable = pgTable(
   ],
 );
 
-export const verifiedNoteScriptTable = pgTable(
+export const verifiedNoteScriptTable = sqliteTable(
   "verified_notes_script",
   {
-    id: uuid().primaryKey().defaultRandom(),
+    id: id(),
     // Keyed on (networkId, script) — see the note on `verifiedAccountCodeTable`.
-    networkId: varchar("network_id", { length: 16 }).notNull(),
-    script: varchar({ length: 66 })
-      .notNull()
-      .default("0x0000000000000000000000000000000000000000000000000000000000000000"),
+    networkId: text("network_id").notNull(),
+    script: text().notNull().default(NO_COMMITMENT),
     source: text().notNull().default("unknown"),
-    packageId: uuid("package_id")
+    packageId: text("package_id")
       .notNull()
       .references(() => packagesTable.id, { onDelete: "cascade" }),
-    packageCommitment: varchar({ length: 66 })
-      .notNull()
-      .default("0x0000000000000000000000000000000000000000000000000000000000000000"),
-    createdAt: timestamp("created_at").notNull().defaultNow(),
-    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+    packageCommitment: text().notNull().default(NO_COMMITMENT),
+    createdAt: time("created_at"),
+    updatedAt: time("updated_at"),
   },
   (table) => [
     // See the note on `verifiedAccountCodeTable`. Here a conflict on it is the

@@ -2,6 +2,7 @@ import { Router } from "express";
 import { openProject } from "miden-source-code-verification-utils/project";
 import { hasValidId } from "miden-source-code-verification-utils/resource-id";
 
+import { getDb } from "../../db/index.ts";
 import { abortOnClose } from "../../lib/abort-on-close.ts";
 import { getApiCompile } from "../../lib/api-compile.ts";
 import { BRIEF_CACHE_CONTROL } from "../../lib/constants.ts";
@@ -117,7 +118,8 @@ type VerifyAccountRequestBody = {
  *                 error:
  *                   type: string
  *       "413":
- *         description: The request body is larger than 1 MB.
+ *         description: The request body is larger than 1 MB, or the project builds
+ *           into a package too large to record (`project too large to record`).
  *         content:
  *           application/json:
  *             schema:
@@ -161,6 +163,7 @@ router.post("/:networkId/verified-accounts", async (req, res) => {
     return;
   }
   const verified = await verifyResource({
+    db: getDb(req),
     networkId: req.params.networkId,
     resource: { kind: "account", accountId },
     project: opened.project,
@@ -235,7 +238,7 @@ router.get("/:networkId/verified-accounts", async (req, res) => {
     res.status(400).json({ error: parsed.error });
     return;
   }
-  const page = await listVerifiedAccounts(req.params.networkId, parsed.request);
+  const page = await listVerifiedAccounts(getDb(req), req.params.networkId, parsed.request);
   res.set("Cache-Control", BRIEF_CACHE_CONTROL).json(page);
 });
 
@@ -315,7 +318,9 @@ router.get("/:networkId/verified-accounts/code/:code", async (req, res) => {
     res.status(400).json({ error: "invalid code" });
     return;
   }
-  res.json(await findVerifiedRecordByRoot({ networkId, kind: "account", root: code }));
+  res.json(
+    await findVerifiedRecordByRoot({ db: getDb(req), networkId, kind: "account", root: code }),
+  );
 });
 
 /**
@@ -394,6 +399,7 @@ router.get("/:networkId/verified-accounts/:accountId", async (req, res) => {
   const { networkId, accountId } = req.params;
   res.json(
     await findVerifiedRecord({
+      db: getDb(req),
       networkId,
       resource: { kind: "account", accountId },
       apiCompile: getApiCompile(req),

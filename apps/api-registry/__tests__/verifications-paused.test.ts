@@ -5,6 +5,7 @@ import { createApp } from "../src/app.ts";
 import type { ApiCompile } from "../src/lib/api-compile.ts";
 import type { RateLimiter } from "../src/lib/rate-limit.ts";
 import { fakeApiCompile, masmVerified } from "./fake-api-compile.ts";
+import { noDatabase } from "./registry.ts";
 
 // In process and without a database: the faked verify doesn't match, so a
 // verification that is let through records nothing.
@@ -21,7 +22,12 @@ describe("a registry whose verifications are paused", () => {
       root: `0x${"bb".repeat(32)}`,
     }));
     const app = request(
-      createApp({ apiCompile: fakeApiCompile({ verify }), verificationsPaused: true, ...options }),
+      createApp({
+        db: noDatabase,
+        apiCompile: fakeApiCompile({ verify }),
+        verificationsPaused: true,
+        ...options,
+      }),
     );
     return { app, verify };
   };

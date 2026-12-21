@@ -34,28 +34,19 @@ RUN pnpm --filter=miden-source-code-verification-api-registry... build
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm deploy --filter=miden-source-code-verification-api-registry --prod /prod/api-registry
 
-# --- Migrate stage: reuses the build stage (drizzle-kit + the committed
-#     drizzle/ migrations) to apply versioned migrations. One-shot compose service. ---
-FROM build AS migrate
-# cwd must be the package dir so drizzle.config.ts resolves its relative paths
-# (./drizzle, ./src/db/schema.ts) and DATABASE_URL.
-WORKDIR /repo/apps/api-registry
-# Invoke drizzle-kit directly (not via `pnpm run`) to bypass pnpm's
-# verify-deps-before-run check, which would try to reinstall the filtered
-# workspace and abort in a non-TTY container.
-# The workspace uses pnpm's `hoisted` nodeLinker (flat, npm-style layout), so
-# drizzle-kit lives in the repo-root node_modules, not the package's. Its
-# .bin link follows the package's `bin` field (bin.cjs became bin.js in rc.6).
-CMD ["/repo/node_modules/.bin/drizzle-kit", "migrate"]
-
 # --- Runtime stage: minimal image with just the built app + prod deps ---
 FROM base AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build --chown=node:node /prod/api-registry .
-# Default MASP store (see MASP_STORAGE_DIR). Created here, owned by `node`, so a
-# fresh named volume mounted over it inherits a writable directory.
-RUN mkdir -p /data/masp && chown node:node /data/masp
+# The migrations, which the server reads from ./drizzle and
+# applies to its SQLite file as it starts.
+COPY --from=build --chown=node:node /repo/apps/api-registry/drizzle ./drizzle
+# The database's directory (see DATABASE_PATH) and the default MASP store (see
+# MASP_STORAGE_DIR). Created here, owned by `node`, so a fresh named volume
+# mounted over either inherits a writable directory.
+ENV DATABASE_PATH=/data/db/registry.sqlite
+RUN mkdir -p /data/db /data/masp && chown node:node /data/db /data/masp
 USER node
 EXPOSE 8081
 CMD ["node", "dist/src/server.js"]

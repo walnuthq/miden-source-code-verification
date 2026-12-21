@@ -1,6 +1,6 @@
-import { and, count, countDistinct, eq, ne, sql } from "drizzle-orm";
-import { unionAll } from "drizzle-orm/pg-core";
+import { and, asc, count, countDistinct, eq, getColumns, ne, sql } from "drizzle-orm";
 import { EmptyFilter } from "drizzle-orm/relations";
+import { unionAll } from "drizzle-orm/sqlite-core";
 import type { ImportedResource } from "miden-source-code-verification-utils/api-compile";
 import type {
   Package,
@@ -18,15 +18,15 @@ import type {
 import { HttpError } from "miden-source-code-verification-utils/http-errors";
 import { hasValidId } from "miden-source-code-verification-utils/resource-id";
 
-import db from "../db/index.ts";
+import type { Database } from "../db/index.ts";
 import {
-  type packagesTable,
+  packagesTable,
   verifiedAccountCodeTable,
   verifiedAccountComponentTable,
   verifiedNoteScriptTable,
 } from "../db/schema.ts";
 import { type ApiCompile, ApiCompileError } from "./api-compile.ts";
-import { cursorCreatedAt, isAfter, type PageRequest, toPage } from "./page.ts";
+import { isAfter, type PageRequest, toPage } from "./page.ts";
 import { PLAYGROUND_SOURCE } from "./playground.ts";
 import type { Resource } from "./verify-resource.ts";
 
@@ -138,28 +138,72 @@ const toVerifiedNote = (row: NoteRow): VerifiedNote => ({
   package: toPackage(row.package),
 });
 
-// The verified account keyed on `code`, with each component and its package.
-const readVerifiedAccount = async (networkId: string, code: string): Promise<VerifiedAccount> => {
-  const row = await db.query.verifiedAccountCodeTable.findFirst({
-    where: { networkId, code },
-    with: { verifiedAccountComponents: { with: { package: true } } },
-  });
-  if (!row) {
+// The verified account keyed on `code`, with each component and its package,
+// in the order they were verified. The components are read as rows joined to
+// their packages, not as one nested relational query: SQLite builds a nested
+// result as a single JSON value, and a few packages with their sources would
+// pass the 2 MB a store may allow a value.
+const readVerifiedAccount = async (
+  db: Database,
+  networkId: string,
+  code: string,
+): Promise<VerifiedAccount> => {
+  // One statement, so the account and its components are of the same moment:
+  // between two reads, a cleanup would answer an account with no component.
+  // Not a batch: on D1 a batched join answers its columns by name, and those
+  // two tables share some.
+  const rows = await db
+    .select({
+      account: getColumns(verifiedAccountCodeTable),
+      component: getColumns(verifiedAccountComponentTable),
+      package: getColumns(packagesTable),
+    })
+    .from(verifiedAccountCodeTable)
+    .leftJoin(
+      verifiedAccountComponentTable,
+      eq(verifiedAccountComponentTable.verifiedAccountId, verifiedAccountCodeTable.id),
+    )
+    .leftJoin(packagesTable, eq(packagesTable.id, verifiedAccountComponentTable.packageId))
+    .where(
+      and(
+        eq(verifiedAccountCodeTable.networkId, networkId),
+        eq(verifiedAccountCodeTable.code, code),
+      ),
+    )
+    .orderBy(asc(verifiedAccountComponentTable.createdAt), asc(verifiedAccountComponentTable.id));
+  const [first] = rows;
+  if (!first) {
     throw notFound("account");
   }
-  return toVerifiedAccount(row);
+  return toVerifiedAccount({
+    ...first.account,
+    verifiedAccountComponents: rows.flatMap((row) =>
+      row.component && row.package ? [{ ...row.component, package: row.package }] : [],
+    ),
+  });
 };
 
-// The verified note keyed on `script`, with its package.
-const readVerifiedNote = async (networkId: string, script: string): Promise<VerifiedNote> => {
-  const row = await db.query.verifiedNoteScriptTable.findFirst({
-    where: { networkId, script },
-    with: { package: true },
-  });
+// The verified note keyed on `script`, with its package: joined as a row too,
+// since one package can come near that limit by itself.
+const readVerifiedNote = async (
+  db: Database,
+  networkId: string,
+  script: string,
+): Promise<VerifiedNote> => {
+  const [row] = await db
+    .select({ note: getColumns(verifiedNoteScriptTable), package: getColumns(packagesTable) })
+    .from(verifiedNoteScriptTable)
+    .innerJoin(packagesTable, eq(packagesTable.id, verifiedNoteScriptTable.packageId))
+    .where(
+      and(
+        eq(verifiedNoteScriptTable.networkId, networkId),
+        eq(verifiedNoteScriptTable.script, script),
+      ),
+    );
   if (!row) {
     throw notFound("note");
   }
-  return toVerifiedNote(row);
+  return toVerifiedNote({ ...row.note, package: row.package });
 };
 
 // The columns a list reads of a package, and no more: its sources and manifest
@@ -183,6 +227,7 @@ const LISTED_SOURCE = { ne: PLAYGROUND_SOURCE } as const;
 // What a list's `package` narrows it to: nothing without one, and `undefined`
 // for a package the registry doesn't have, which no record uses.
 const packageFilter = async (
+  db: Database,
   commitment: string | undefined,
 ): Promise<{ packageId?: string } | undefined> => {
   if (commitment === undefined) {
@@ -197,16 +242,16 @@ const packageFilter = async (
 
 /** A page of the verified notes of `networkId`, newest first. */
 export const listVerifiedNotes = async (
+  db: Database,
   networkId: string,
   { limit, cursor, packageCommitment }: PageRequest,
 ): Promise<VerifiedNotePage> => {
-  const usesPackage = await packageFilter(packageCommitment);
+  const usesPackage = await packageFilter(db, packageCommitment);
   if (!usesPackage) {
     return { items: [], nextCursor: null };
   }
   const rows = await db.query.verifiedNoteScriptTable.findMany({
     columns: { id: true, networkId: true, script: true, source: true, createdAt: true },
-    extras: { cursorCreatedAt },
     with: { package: { columns: PACKAGE_SUMMARY_COLUMNS } },
     where: {
       networkId,
@@ -236,17 +281,17 @@ const MAX_LISTED_COMPONENTS = 16;
  * given. Each is listed with its other components too.
  */
 export const listVerifiedAccounts = async (
+  db: Database,
   networkId: string,
   { limit, cursor, packageCommitment }: PageRequest,
 ): Promise<VerifiedAccountPage> => {
-  const usesPackage = await packageFilter(packageCommitment);
+  const usesPackage = await packageFilter(db, packageCommitment);
   if (!usesPackage) {
     return { items: [], nextCursor: null };
   }
   const rows = await db.query.verifiedAccountCodeTable.findMany({
     columns: { id: true, networkId: true, code: true, createdAt: true },
     extras: {
-      cursorCreatedAt,
       componentCount: (table) =>
         db.$count(
           verifiedAccountComponentTable,
@@ -288,13 +333,13 @@ export const listVerifiedAccounts = async (
 
 // How many verified records the lists answer for a package on each network, in
 // the order of the network's identifier. A network with none is left out.
-const countPackageUses = (packageId: string): Promise<PackageUse["usedBy"]> => {
+const countPackageUses = async (db: Database, packageId: string): Promise<PackageUse["usedBy"]> => {
   const uses = unionAll(
     db
       .select({
         networkId: verifiedAccountCodeTable.networkId,
         accountId: sql<string | null>`${verifiedAccountCodeTable.id}`.as("account_id"),
-        noteId: sql<string | null>`null::uuid`.as("note_id"),
+        noteId: sql<string | null>`null`.as("note_id"),
       })
       .from(verifiedAccountComponentTable)
       .innerJoin(
@@ -310,7 +355,7 @@ const countPackageUses = (packageId: string): Promise<PackageUse["usedBy"]> => {
     db
       .select({
         networkId: verifiedNoteScriptTable.networkId,
-        accountId: sql<string | null>`null::uuid`.as("account_id"),
+        accountId: sql<string | null>`null`.as("account_id"),
         noteId: sql<string | null>`${verifiedNoteScriptTable.id}`.as("note_id"),
       })
       .from(verifiedNoteScriptTable)
@@ -340,7 +385,10 @@ const countPackageUses = (packageId: string): Promise<PackageUse["usedBy"]> => {
  * of its build, and how many verified records use it on each network, the
  * Miden Playground's left out. `undefined` when the registry doesn't have it.
  */
-export const getPackageUse = async (commitment: string): Promise<PackageUse | undefined> => {
+export const getPackageUse = async (
+  db: Database,
+  commitment: string,
+): Promise<PackageUse | undefined> => {
   const row = await db.query.packagesTable.findFirst({
     columns: {
       ...PACKAGE_SUMMARY_COLUMNS,
@@ -359,7 +407,7 @@ export const getPackageUse = async (commitment: string): Promise<PackageUse | un
     entrypoint: row.entrypoint,
     builtWith: row.builtWith,
     createdAt: row.createdAt.toISOString(),
-    usedBy: await countPackageUses(row.id),
+    usedBy: await countPackageUses(db, row.id),
   };
 };
 
@@ -369,27 +417,31 @@ export const getPackageUse = async (commitment: string): Promise<PackageUse | un
  * 404 `HttpError` when there is none.
  */
 export function findVerifiedRecordByRoot(input: {
+  db: Database;
   networkId: string;
   kind: "account";
   root: string;
 }): Promise<VerifiedAccount>;
 export function findVerifiedRecordByRoot(input: {
+  db: Database;
   networkId: string;
   kind: "note";
   root: string;
 }): Promise<VerifiedNote>;
 export function findVerifiedRecordByRoot({
+  db,
   networkId,
   kind,
   root,
 }: {
+  db: Database;
   networkId: string;
   kind: Kind;
   root: string;
 }) {
   return kind === "account"
-    ? readVerifiedAccount(networkId, root)
-    : readVerifiedNote(networkId, root);
+    ? readVerifiedAccount(db, networkId, root)
+    : readVerifiedNote(db, networkId, root);
 }
 
 /**
@@ -404,20 +456,24 @@ export function findVerifiedRecordByRoot({
  * failure of the import passes through, as it says nothing about the registry.
  */
 export function findVerifiedRecord(input: {
+  db: Database;
   networkId: string;
   resource: Extract<Resource, { kind: "account" }>;
   apiCompile: ApiCompile;
 }): Promise<VerifiedAccountById>;
 export function findVerifiedRecord(input: {
+  db: Database;
   networkId: string;
   resource: Extract<Resource, { kind: "note" }>;
   apiCompile: ApiCompile;
 }): Promise<VerifiedNoteById>;
 export async function findVerifiedRecord({
+  db,
   networkId,
   resource,
   apiCompile,
 }: {
+  db: Database;
   networkId: string;
   resource: Resource;
   apiCompile: ApiCompile;
@@ -446,7 +502,7 @@ export async function findVerifiedRecord({
       ...(await recordOrStandardNotFound(
         "account",
         imported,
-        findVerifiedRecordByRoot({ networkId, kind: "account", root: code }),
+        findVerifiedRecordByRoot({ db, networkId, kind: "account", root: code }),
       )),
       accountId: resource.accountId,
       standardAccountComponents,
@@ -458,7 +514,7 @@ export async function findVerifiedRecord({
       ...(await recordOrStandardNotFound(
         "note",
         imported,
-        findVerifiedRecordByRoot({ networkId, kind: "note", root: imported.code }),
+        findVerifiedRecordByRoot({ db, networkId, kind: "note", root: imported.code }),
       )),
       noteId: resource.noteId,
     };

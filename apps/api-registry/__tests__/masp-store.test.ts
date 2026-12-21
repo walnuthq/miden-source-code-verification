@@ -16,17 +16,12 @@ describe("createFsMaspStore", () => {
     }
   });
 
-  it("stores, reads and deletes an artifact", async () => {
+  it("stores and reads an artifact", async () => {
     dir = await mkdtemp(join(tmpdir(), "masp-store-"));
     const store = createFsMaspStore(join(dir, "masp"));
     expect(await store.get(COMMITMENT)).toBeNull();
 
     await store.put(COMMITMENT, new Uint8Array([1]));
     expect([...((await store.get(COMMITMENT)) ?? [])]).toEqual([1]);
-
-    await store.delete(COMMITMENT);
-    expect(await store.get(COMMITMENT)).toBeNull();
-    // Deleting what isn't there is no error.
-    await store.delete(COMMITMENT);
   });
 });

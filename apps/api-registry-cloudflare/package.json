@@ -10,13 +10,23 @@
     "test": "vitest run",
     "cf:typegen": "wrangler types",
     "cf:dev": "pnpm --filter miden-source-code-verification-api-registry... build && wrangler dev --port 8081",
-    "cf:deploy": "pnpm --filter miden-source-code-verification-api-registry... build && wrangler deploy"
+    "cf:deploy": "pnpm --filter miden-source-code-verification-api-registry... build && wrangler deploy",
+    "db:migrate": "wrangler d1 migrations apply miden-source-code-verification-registry --remote",
+    "db:migrate:local": "wrangler d1 migrations apply miden-source-code-verification-registry --local",
+    "find-standard-records": "node --conditions development scripts/find-standard-records.ts",
+    "find-unresolved-records": "node --conditions development scripts/find-unresolved-records.ts",
+    "copy-from-postgres": "node --conditions development scripts/copy-from-postgres.ts"
   },
   "dependencies": {
+    "drizzle-orm": "1.0.0-rc.6",
     "miden-source-code-verification-api-registry": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
+    "@types/pg": "^8.23.1",
+    "miden-source-code-verification-test-utils": "workspace:*",
+    "miden-source-code-verification-utils": "workspace:*",
+    "pg": "8.23.1",
     "typescript": "7.1.2",
     "vitest": "5.1.2",
     "wrangler": "4.176.0"
