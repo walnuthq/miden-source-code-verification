@@ -21,23 +21,21 @@
     // secret put`), so that pausing and resuming need no deploy, and a deploy
     // doesn't resume (README "Pausing verifications").
   },
-  // Edge connection pooler in front of the origin Postgres. The origin
-  // connection string is configured on the Hyperdrive resource itself
-  // (`wrangler hyperdrive create`), not here. `localConnectionString` is used by
-  // `wrangler dev` to reach a local database.
-  //
-  // NOTE: query caching MUST stay disabled on this resource. This is a
-  // read-after-write registry (e.g. detecting an already-verified component), and
-  // Hyperdrive's default SELECT cache (max_age 60s) serves stale empty reads that
-  // break that invariant. Caching is a resource-level setting (not configurable
-  // here); disable it with:
-  //   wrangler hyperdrive update 44a405d826c74d5db09d601fee6587c7 \
-  //     --origin-password '<DB_PASSWORD>' --caching-disabled true
-  "hyperdrive": [
+  // The registry's records. The migrations are the registry's own
+  // (`apps/api-registry/drizzle`, one `migration.sql` per folder), applied by
+  // the deploy workflow before each deploy:
+  //   wrangler d1 migrations apply miden-source-code-verification-registry --remote
+  // `wrangler dev` and the tests use a local database. Read replication stays
+  // off: the registry reads what it just wrote.
+  "d1_databases": [
     {
-      "binding": "HYPERDRIVE",
-      "id": "44a405d826c74d5db09d601fee6587c7",
-      "localConnectionString": "postgres://miden-source-code-verification:miden_source_code_verification_dev_password@localhost:5433/miden-source-code-verification",
+      "binding": "DB",
+      "database_name": "miden-source-code-verification-registry",
+      // Not created yet: the production database's id goes here at the
+      // cutover (spec/registry-on-d1.md), before this is merged.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "../api-registry/drizzle",
+      "migrations_pattern": "../api-registry/drizzle/*/migration.sql",
     },
   ],
   // Counts each client address's verifications, against VERIFY_RATE_LIMIT, and,
