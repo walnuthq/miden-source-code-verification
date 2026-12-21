@@ -1,24 +1,4 @@
 services:
-  postgres:
-    image: postgres:16-alpine
-    ports:
-      # Host port is overridable to avoid clashing with a local Postgres.
-      - "${POSTGRES_PORT:-5433}:5432"
-    volumes:
-      - miden-source-code-verification-postgres:/var/lib/postgresql/data
-    environment:
-      - POSTGRES_USER=miden-source-code-verification
-      - POSTGRES_PASSWORD=miden_source_code_verification_dev_password
-      - POSTGRES_DB=miden-source-code-verification
-    healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "pg_isready -U miden-source-code-verification -d miden-source-code-verification",
-        ]
-      interval: 5s
-      timeout: 5s
-      retries: 5
   api-compile:
     build:
       # Build context is the monorepo root so pnpm can resolve the workspace.
@@ -47,21 +27,6 @@ services:
       timeout: 3s
       retries: 30
       start_period: 10s
-  api-registry-migrate:
-    build:
-      # Build context is the monorepo root so pnpm can resolve the workspace.
-      context: .
-      dockerfile: apps/api-registry/Dockerfile
-      target: migrate
-    environment:
-      # In-network address of the compose postgres service.
-      - DATABASE_URL=postgresql://miden-source-code-verification:miden_source_code_verification_dev_password@postgres:5432/miden-source-code-verification
-    image: miden-source-code-verification-api-registry-migrate
-    container_name: miden-source-code-verification-api-registry-migrate
-    depends_on:
-      postgres:
-        condition: service_healthy
-    restart: "no"
   api-registry:
     build:
       # Build context is the monorepo root so pnpm can resolve the workspace.
@@ -71,7 +36,8 @@ services:
     environment:
       - PORT=8081
       - ALLOWED_ORIGINS=*
-      - DATABASE_URL=postgresql://miden-source-code-verification:miden_source_code_verification_dev_password@postgres:5432/miden-source-code-verification
+      # The SQLite file, which the registry creates and migrates as it starts.
+      - DATABASE_PATH=/data/db/registry.sqlite
       - API_COMPILE_URL=http://api-compile:8080
       - MASP_STORAGE_DIR=/data/masp
       # Enables the `/admin` routes (the playground cleanup) for local runs.
@@ -87,16 +53,15 @@ services:
       # Pauses verifications and the playground cleanup (README "Pausing
       # verifications"), passed on from the shell too. Unset, nothing is paused.
       - VERIFICATIONS_PAUSED
-    # Compiled packages (.masp) live outside Postgres; keep them across restarts.
+    # The records and the compiled packages (.masp), each on a volume of its
+    # own, kept across restarts. The database has a directory to itself: SQLite
+    # writes `-wal` and `-shm` files beside it.
     volumes:
+      - miden-source-code-verification-db:/data/db
       - miden-source-code-verification-masp:/data/masp
     image: miden-source-code-verification-api-registry
     container_name: miden-source-code-verification-api-registry
     depends_on:
-      postgres:
-        condition: service_healthy
-      api-registry-migrate:
-        condition: service_completed_successfully
       api-compile:
         condition: service_healthy
     ports:
@@ -169,5 +134,5 @@ services:
       start_period: 5s
 
 volumes:
-  miden-source-code-verification-postgres:
+  miden-source-code-verification-db:
   miden-source-code-verification-masp:

@@ -36,7 +36,7 @@ no CORS headers — client-side checks would simply be blocked.
 `api-registry`'s `GET /` only echoes env vars and never opens a database
 connection, so the four record lookups are what actually prove the registry can
 serve. All four are network-scoped, since records are keyed on the network plus
-the root. The by-root pair is a pure Postgres read; **the by-id pair additionally
+the root. The by-root pair is a pure database read; **the by-id pair additionally
 calls api-compile** to resolve the on-chain root before the lookup (see
 `apps/api-registry/src/lib/verified-record.ts`), so an api-compile outage will
 degrade the api-registry card too. Those routes answer 404 only when the record

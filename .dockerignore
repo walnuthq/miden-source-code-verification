@@ -28,6 +28,10 @@
 
 # Local runtime state (api-compile)
 **/keystore
+
+# Local runtime state (api-registry)
+**/.data
+**/.masp
 **/store.sqlite3
 
 # api-compile's examples are test and fixture input only: no image uses them.

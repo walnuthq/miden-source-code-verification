@@ -9,7 +9,7 @@ Miden Source Code Verification is a set of self-hostable services for verifying 
 A small set of services that can be deployed independently or together:
 
 1. **Compilation & Verification API** (`apps/api-compile`) — stateless, Node with four Rust helper tools in a container. Assembles a MASM project into a package and checks it against an on-chain account/note.
-2. **Verified Accounts & Notes Registry API** (`apps/api-registry`) — stateful, Node.js + Postgres. Delegates compilation to (1) and persists verified results.
+2. **Verified Accounts & Notes Registry API** (`apps/api-registry`) — stateful, Node.js + SQLite. Delegates compilation to (1) and persists verified results: in a SQLite file when self-hosted, in Cloudflare D1 (SQLite too) in production.
 3. **Accounts & Notes Verifier UI** (`apps/web-verifier`) — a static Vite/React webapp where a user submits a resource ID plus a source directory to verify; talks to (2). From the selected directory it uploads every `miden-project.toml` and `*.masm` file, skipping `target/` and hidden folders, and refuses a Rust project (a `Cargo.toml` with no `miden-project.toml`). Verifications it submits are recorded with the source `web-verifier`.
 4. **Verified Accounts & Notes Viewer UI** (`apps/web-viewer`) — a server-rendered React Router (Vite) webapp for browsing verified results, talking to (2). Its home page lists the accounts and notes recently verified on the selected network (the Miden Playground's left out), a page at a time, under a form that opens a resource by its ID. Each verified account or note gets a page (`/{networkId}/verified-accounts/{accountId}`, `/{networkId}/verified-notes/{noteId}`) with its verification status and, for every verified package, its details (commitment, procedures, dependencies, when and from which client it was verified) and a browsable, downloadable copy of its source code. A listed record is known by its root, so it links to a page by root (`/{networkId}/verified-accounts/code/{code}`, `/{networkId}/verified-notes/script/{script}`), which shows the same packages; an account's can't tell how much of the code they cover. Each package has a page too (`/packages/{commitment}`), with its details, its `.masp` download and how many verified accounts and notes use it on each network.
 
@@ -78,7 +78,7 @@ This is a [pnpm](https://pnpm.io) workspace monorepo (`pnpm-workspace.yaml`). Ea
 | Path                  | Service                                                                                              | Port   | Stack                                                                      |
 | --------------------- | ---------------------------------------------------------------------------------------------------- | ------ | -------------------------------------------------------------------------- |
 | `apps/api-compile`    | Compilation & Verification API                                                                       | `8080` | Node + Rust helper tools in a container                                    |
-| `apps/api-registry`   | Registry API                                                                                         | `8081` | Express + Drizzle/Postgres                                                 |
+| `apps/api-registry`   | Registry API                                                                                         | `8081` | Express + Drizzle/SQLite                                                   |
 | `apps/web-verifier`   | Verifier UI                                                                                          | `5173` | Vite + React SPA (served by nginx in Docker)                               |
 | `apps/web-viewer`     | Viewer UI                                                                                            | `5174` | React Router (Vite) with server rendering (`react-router-serve` in Docker) |
 | `apps/api-docs`       | OpenAPI / Swagger UI docs                                                                            | `8082` | Generated from `api-registry` annotations                                  |
@@ -107,12 +107,10 @@ docker compose up --build
 
 This builds and starts everything in the right order:
 
-1. **postgres** — the database.
-2. **api-registry-migrate** — a one-shot job that applies the Drizzle migrations, then exits.
-3. **api-compile** (`http://localhost:8080`) — compilation & verification API.
-4. **api-registry** (`http://localhost:8081`) — the registry API, started only after the migration succeeds and `api-compile` is healthy.
-5. **web-verifier** (`http://localhost:5173`) — the verifier UI, started only after `api-registry` is healthy.
-6. **web-viewer** (`http://localhost:5174`) — the viewer UI for browsing verified accounts and notes, started only after `api-registry` is healthy.
+1. **api-compile** (`http://localhost:8080`) — compilation & verification API.
+2. **api-registry** (`http://localhost:8081`) — the registry API, started only after `api-compile` is healthy. Its database is a SQLite file on a volume, which it creates and migrates as it starts.
+3. **web-verifier** (`http://localhost:5173`) — the verifier UI, started only after `api-registry` is healthy.
+4. **web-viewer** (`http://localhost:5174`) — the viewer UI for browsing verified accounts and notes, started only after `api-registry` is healthy.
 
 No `.env` files are required — the compose file ships sensible dev defaults.
 
@@ -127,13 +125,11 @@ curl http://localhost:8081/   # api-registry
 
 The verifier UI calls the registry at `http://localhost:8081` by default; you can point it elsewhere at runtime via the in-app **Settings** dialog.
 
-Postgres is exposed on host port **5433** (override with `POSTGRES_PORT`) to avoid clashing with a local Postgres.
-
 ### Stop
 
 ```bash
 docker compose down       # stop the stack
-docker compose down -v    # also wipe the database volume
+docker compose down -v    # also wipe the database and the stored packages
 ```
 
 ### Develop a service outside Docker (optional)
@@ -147,26 +143,26 @@ pnpm install
 **Verifier UI (`web-verifier`).** Start the backend in Docker, then the Vite dev server on the host:
 
 ```bash
-docker compose up -d api-registry   # also starts postgres, the migration job and api-compile
+docker compose up -d api-registry   # also starts api-compile
 pnpm --filter miden-source-code-verification-web-verifier dev   # http://localhost:5173
 ```
 
 **Viewer UI (`web-viewer`).** The React Router dev server renders pages on the server with hot reload. Pages are rendered from the registry, which the server reads from `API_REGISTRY_URL` (default `http://localhost:8081`, the compose stack's registry):
 
 ```bash
-docker compose up -d api-registry   # also starts postgres, the migration job and api-compile
+docker compose up -d api-registry   # also starts api-compile
 pnpm --filter miden-source-code-verification-web-viewer dev   # http://localhost:5174
 ```
 
-**Registry API (`api-registry`).** It needs Postgres + api-compile reachable, so start those first:
+**Registry API (`api-registry`).** It needs api-compile reachable, so start that first:
 
 ```bash
 cp apps/api-registry/.env.example apps/api-registry/.env   # then edit as needed
-docker compose up -d postgres api-compile
+docker compose up -d api-compile
 pnpm --filter miden-source-code-verification-api-registry dev
 ```
 
-(The defaults in `.env.example` expect Postgres on `localhost:5433` and api-compile on `localhost:8080`, matching the compose stack above.)
+(The defaults in `.env.example` expect api-compile on `localhost:8080`, matching the compose stack above. The records go to the SQLite file `DATABASE_PATH` names, `.data/registry.sqlite` by default, which the registry creates and migrates as it starts.)
 
 ### Useful commands
 
@@ -233,11 +229,11 @@ The api-compile workflow caches the container image's layers in the GitHub Actio
 
 ### Database migrations
 
-The api-registry workflow applies pending Drizzle migrations (`apps/api-registry/drizzle`) to the production database, then deploys the Worker. It connects with the `REGISTRY_DATABASE_URL` repository secret: a direct Postgres connection string to the database Hyperdrive fronts, reachable from GitHub's runners. A migration that fails stops the deploy.
+The registry has one set of Drizzle migrations (`apps/api-registry/drizzle`), in SQLite's dialect. A self-hosted registry applies the pending ones to its SQLite file each time it starts. In production the records are in the D1 database `miden-source-code-verification-registry`, bound to the Worker as `DB`: the api-registry workflow applies the pending migrations to it (`wrangler d1 migrations apply … --remote`, with the Cloudflare token, which needs the D1 Edit permission), then deploys the Worker. A migration that fails stops the deploy.
 
-Until the deploy finishes, and for longer if it fails, the Worker still running is the previous version, on the new schema. So each migration must keep working with the code already deployed. Adding a table, or a column that is nullable or has a default, is safe. Renaming or dropping something takes two releases: first ship code that no longer uses it, then the migration that removes it.
+Until the deploy finishes, and for longer if it fails, the Worker still running is the previous version, on the new schema. So each migration must keep working with the code already deployed. Adding a table, or a column that is nullable or has a default, is safe. Renaming or dropping something takes two releases: first ship code that no longer uses it, then the migration that removes it. For many other changes SQLite has to rebuild the table, which on D1 deletes the rows of the tables that reference it: see `docs/claude/database-migrations.md` before shipping one.
 
-Generate migrations with `pnpm --filter miden-source-code-verification-api-registry db:generate` and commit them with the schema change. Don't change production with `db:push`: it bypasses the migration journal the workflow relies on.
+Generate migrations with `pnpm --filter miden-source-code-verification-api-registry db:generate` and commit them with the schema change. Don't change the production database by hand: it bypasses the migrations table the workflow relies on. D1 can go back to any minute of its last 30 days (`wrangler d1 time-travel`).
 
 ### Rate limiting
 
@@ -284,7 +280,9 @@ curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" \
   https://miden-source-code-verification-api-registry.walnut.dev/admin/playground/cleanup
 ```
 
-It deletes their verified account components and notes, then the account codes left with no component and every package nothing references any more, including one left when another source verified a playground note with a different package. Each goes with its `.masp` file. A package or account code that another source also verified stays. A playground record that another source verifies again becomes that source's, so it stays too. Verifications wait while it deletes the records, then only those of the package being deleted (self-hosted, every request waits, since the registry has one database connection); it gives up with a `500` when one that is already running holds it back for more than 10 seconds. A cleanup that fails partway can be run again, and deletes what is left. It answers with the counts: `{ verifiedAccountComponents, verifiedAccounts, verifiedNotes, packages, masps }`.
+It deletes their verified account components and notes, then the account codes left with no component and every package nothing references any more, including one left when another source verified a playground note with a different package. A package or account code that another source also verified stays. A playground record that another source verifies again becomes that source's, so it stays too. The four deletions are one transaction: all of them happen, or none. It answers with the counts: `{ verifiedAccountComponents, verifiedAccounts, verifiedNotes, packages }`.
+
+A deleted package's `.masp` file stays in the store: nothing serves it once its row is gone, and a later verification of the same package writes it again.
 
 ### Rust packages
 
