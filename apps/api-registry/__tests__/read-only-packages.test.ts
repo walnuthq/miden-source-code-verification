@@ -1,20 +1,18 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import {
-  COUNTER_CONTRACT_ID,
-  readProjectFiles,
-  request,
-} from "miden-source-code-verification-test-utils";
+import { COUNTER_CONTRACT_ID, readProjectFiles } from "miden-source-code-verification-test-utils";
 import { describe, expect, it } from "vitest";
+
+import { useRegistry } from "./registry.ts";
 
 // The fixture account, verified from the examples with `examples` as the root.
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const examplesDir = path.resolve(__dirname, "../../api-compile/examples");
 
-const apiUrl = process.env.API_URL ?? "http://localhost:8081";
-const apiV1 = request(`${apiUrl}/v1`);
+// In process, with the real api-compile, which reads the fixtures on Testnet.
+const { apiV1 } = useRegistry();
 
 const networkId = process.env.NETWORK_ID ?? "mtst";
 

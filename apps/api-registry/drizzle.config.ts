@@ -1,10 +1,10 @@
 import { defineConfig } from "drizzle-kit";
 
-import { DATABASE_URL } from "./src/lib/constants.ts";
+import { DATABASE_PATH } from "./src/lib/constants.ts";
 
 export default defineConfig({
   out: "./drizzle",
   schema: "./src/db/schema.ts",
-  dialect: "postgresql",
-  dbCredentials: { url: DATABASE_URL },
+  dialect: "sqlite",
+  dbCredentials: { url: DATABASE_PATH },
 });

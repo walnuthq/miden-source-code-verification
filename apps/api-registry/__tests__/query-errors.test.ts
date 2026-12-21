@@ -2,13 +2,15 @@ import { DrizzleQueryError, sql } from "drizzle-orm";
 import express from "express";
 import { request } from "miden-source-code-verification-test-utils";
 import { errorHandler, HttpError } from "miden-source-code-verification-utils/http-errors";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createDb } from "../src/db/context.ts";
-import { DatabaseConnectionError, hideQueryErrors } from "../src/lib/query-errors.ts";
+import { DatabaseBatchError } from "../src/db/index.ts";
+import { packagesTable } from "../src/db/schema.ts";
+import { hideQueryErrors } from "../src/lib/query-errors.ts";
+import { useSqliteDatabase } from "./registry.ts";
 
 const queryError = new DrizzleQueryError(
-  "select * from packages where id = $1",
+  "select * from packages where id = ?",
   ["secret-param"],
   new Error("connection refused"),
 );
@@ -59,60 +61,51 @@ describe("hideQueryErrors", () => {
   });
 });
 
-// Port 1 is closed: the connection is refused at once, with no Postgres needed.
-const unreachable = () => createDb("postgres://registry:registry@127.0.0.1:1/registry");
-
-describe("a failed database connection", () => {
-  const db = unreachable();
-  const connectionApp = express();
-  connectionApp.get("/transaction", async () => {
-    await db.transaction(async () => {});
+// What the SQLite file really throws, so that nothing of it reaches a client:
+// the SQL, a value, or the driver's own message.
+describe("a query or a batch the database refuses", () => {
+  const database = useSqliteDatabase();
+  const SECRET = `0x${"5e".repeat(32)}`;
+  const failing = express();
+  failing.get("/query", async () => {
+    await database().run(sql`select ${SECRET} from no_such_table`);
   });
-  connectionApp.get("/select", async () => {
-    await db.execute(sql`select 1`);
+  failing.get("/insert", async () => {
+    // The commitment is unique.
+    for (let times = 0; times < 2; times++) {
+      await database()
+        .insert(packagesTable)
+        .values({ commitment: SECRET, readOnly: {}, parameters: {} });
+    }
   });
-  connectionApp.use(hideQueryErrors);
-  connectionApp.use(errorHandler);
+  failing.get("/batch", async () => {
+    const insert = () =>
+      database().insert(packagesTable).values({ commitment: SECRET, readOnly: {}, parameters: {} });
+    await database().batch([insert(), insert()]);
+  });
+  failing.use(hideQueryErrors);
+  failing.use(errorHandler);
 
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  afterAll(async () => {
-    await db.$client.end();
-  });
-
-  it("rejects a transaction with a DatabaseConnectionError", async () => {
-    const callback = vi.fn(async () => {});
-
-    const error = await db.transaction(callback).catch((e: unknown) => e);
-
-    expect(error).toBeInstanceOf(DatabaseConnectionError);
-    expect((error as DatabaseConnectionError).cause).toMatchObject({
-      code: "ECONNREFUSED",
-    });
-    expect(callback).not.toHaveBeenCalled();
-  });
-
-  it("answers a transaction's failure without the database address", async () => {
+  it.each(["/query", "/insert", "/batch"])("hides it: %s", async (route) => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-    const res = await request(connectionApp).get("/transaction");
+    const res = await request(failing).get(route);
 
     expect(res.status).toBe(500);
     expect(res.body).toEqual({ error: "database query failed" });
-    const text = JSON.stringify(res.body);
-    expect(text).not.toContain("127.0.0.1");
-    expect(text).not.toContain("ECONNREFUSED");
-    expect(consoleError).toHaveBeenCalledWith(
-      expect.objectContaining({ cause: expect.any(DatabaseConnectionError) }),
+    // The original is logged, for the operator.
+    const [logged] = consoleError.mock.calls[0] ?? [];
+    expect((logged as Error).cause).toBeInstanceOf(
+      route === "/batch" ? DatabaseBatchError : DrizzleQueryError,
     );
   });
 
-  it("hides a plain query's failure too", async () => {
+  it("changes nothing in a batch that fails", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const res = await request(connectionApp).get("/select");
-
-    expect(res.status).toBe(500);
-    expect(res.body).toEqual({ error: "database query failed" });
+    await request(failing).get("/batch");
+    expect(await database().$count(packagesTable)).toBe(0);
   });
 });

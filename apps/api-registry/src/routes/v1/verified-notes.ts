@@ -5,6 +5,7 @@ import { hasValidId } from "miden-source-code-verification-utils/resource-id";
 import { abortOnClose } from "../../lib/abort-on-close.ts";
 import { getApiCompile } from "../../lib/api-compile.ts";
 import { BRIEF_CACHE_CONTROL } from "../../lib/constants.ts";
+import { getDb } from "../../lib/database.ts";
 import { parsePageRequest } from "../../lib/page.ts";
 import { parseRoot } from "../../lib/roots.ts";
 import {
@@ -160,6 +161,7 @@ router.post("/:networkId/verified-notes", async (req, res) => {
     return;
   }
   const verified = await verifyResource({
+    db: getDb(req),
     networkId: req.params.networkId,
     resource: { kind: "note", noteId },
     project: opened.project,
@@ -234,7 +236,7 @@ router.get("/:networkId/verified-notes", async (req, res) => {
     res.status(400).json({ error: parsed.error });
     return;
   }
-  const page = await listVerifiedNotes(req.params.networkId, parsed.request);
+  const page = await listVerifiedNotes(getDb(req), req.params.networkId, parsed.request);
   res.set("Cache-Control", BRIEF_CACHE_CONTROL).json(page);
 });
 
@@ -313,7 +315,9 @@ router.get("/:networkId/verified-notes/script/:script", async (req, res) => {
     res.status(400).json({ error: "invalid script" });
     return;
   }
-  res.json(await findVerifiedRecordByRoot({ networkId, kind: "note", root: script }));
+  res.json(
+    await findVerifiedRecordByRoot({ db: getDb(req), networkId, kind: "note", root: script }),
+  );
 });
 
 /**
@@ -389,6 +393,7 @@ router.get("/:networkId/verified-notes/:noteId", async (req, res) => {
   const { networkId, noteId } = req.params;
   res.json(
     await findVerifiedRecord({
+      db: getDb(req),
       networkId,
       resource: { kind: "note", noteId },
       apiCompile: getApiCompile(req),

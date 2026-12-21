@@ -28,11 +28,7 @@
     "start": "node --env-file-if-exists=.env dist/src/server.js",
     "test": "vitest run",
     "test:pure": "vitest run --config vitest.pure.config.ts",
-    "db:push": "drizzle-kit push",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
-    "find-standard-records": "node --env-file-if-exists=.env scripts/find-standard-records.ts",
-    "find-unresolved-records": "node --env-file-if-exists=.env --conditions development scripts/find-unresolved-records.ts",
     "lint": "oxlint --deny-warnings && oxfmt --check",
     "format": "oxfmt && oxlint --fix"
   },
@@ -40,14 +36,12 @@
     "cors": "2.8.6",
     "drizzle-orm": "1.0.0-rc.6",
     "express": "5.3.0",
-    "miden-source-code-verification-utils": "workspace:*",
-    "pg": "8.23.1"
+    "miden-source-code-verification-utils": "workspace:*"
   },
   "devDependencies": {
     "@types/cors": "2.8.19",
     "@types/express": "5.0.6",
     "@types/node": "26.6.12",
-    "@types/pg": "^8.23.1",
     "drizzle-kit": "1.0.0-rc.6",
     "miden-source-code-verification-test-utils": "workspace:*",
     "typescript": "7.1.2",

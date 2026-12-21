@@ -5,6 +5,7 @@ import { createApp } from "../src/app.ts";
 import type { ApiCompile } from "../src/lib/api-compile.ts";
 import { addressKey, createMemoryRateLimiter, type RateLimiter } from "../src/lib/rate-limit.ts";
 import { fakeApiCompile, masmVerified } from "./fake-api-compile.ts";
+import { noDatabase } from "./registry.ts";
 
 describe("createMemoryRateLimiter", () => {
   const limiterAt = ({ max }: { max: number }) => {
@@ -78,7 +79,9 @@ describe("the registry's rate limit", () => {
       verified: false,
       root: `0x${"bb".repeat(32)}`,
     }));
-    const app = request(createApp({ apiCompile: fakeApiCompile({ verify }), ...options }));
+    const app = request(
+      createApp({ db: noDatabase, apiCompile: fakeApiCompile({ verify }), ...options }),
+    );
     return { app, verify };
   };
   const refuse = () =>
@@ -172,7 +175,7 @@ describe("the registry's limit on reads of the lists and the package lookup", ()
   const refuse = () =>
     vi.fn<RateLimiter["take"]>(async () => ({ ok: false, retryAfterSeconds: 42 }));
   const setUp = (options: Parameters<typeof createApp>[0]) =>
-    request(createApp({ apiCompile: fakeApiCompile(), ...options }));
+    request(createApp({ db: noDatabase, apiCompile: fakeApiCompile(), ...options }));
 
   it.each(reads)("answers 429 with Retry-After: %s", async (read) => {
     const res = await setUp({ readRateLimiter: { take: refuse() } })

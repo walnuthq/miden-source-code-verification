@@ -2,8 +2,8 @@ import { Router } from "express";
 import { maspDownloadName, parseMaspKey } from "miden-source-code-verification-utils/api-registry";
 import { HttpError } from "miden-source-code-verification-utils/http-errors";
 
-import { getPackage } from "../../db/packages.ts";
 import { BRIEF_CACHE_CONTROL } from "../../lib/constants.ts";
+import { getDb } from "../../lib/database.ts";
 import { parseRoot } from "../../lib/roots.ts";
 import { getPackageUse } from "../../lib/verified-record.ts";
 import { getMaspStore } from "../../storage/masp-store.ts";
@@ -81,7 +81,7 @@ router.get("/packages/:commitment", async (req, res) => {
     res.status(400).json({ error: "invalid package commitment" });
     return;
   }
-  const packageUse = await getPackageUse(commitment);
+  const packageUse = await getPackageUse(getDb(req), commitment);
   if (!packageUse) {
     throw new HttpError(404, "package not found");
   }
@@ -178,7 +178,10 @@ router.get("/:networkId/packages/masp/:file", async (req, res) => {
     return;
   }
   // The row names the download.
-  const dbPackage = await getPackage(commitment);
+  const dbPackage = await getDb(req).query.packagesTable.findFirst({
+    columns: { name: true },
+    where: { commitment },
+  });
   res
     // Named after the package, so a cross-origin link (whose `download`
     // attribute browsers ignore) saves it as e.g. `counter_contract.masp`.

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.ts";
 import { type ApiCompile, ApiCompileError } from "../src/lib/api-compile.ts";
 import { fakeApiCompile, masmVerified } from "./fake-api-compile.ts";
+import { noDatabase } from "./registry.ts";
 
 // Which ids the id-keyed reads and the verifications pass on to api-compile. In
 // process and without a database: an id is turned away before any query, the
@@ -17,7 +18,9 @@ const get = async (path: string) => {
   const importResource = vi.fn<ApiCompile["importResource"]>(() =>
     Promise.reject(new ApiCompileError("not found on the network", 404)),
   );
-  const app = request(createApp({ apiCompile: fakeApiCompile({ importResource }) }));
+  const app = request(
+    createApp({ db: noDatabase, apiCompile: fakeApiCompile({ importResource }) }),
+  );
   return { res: await app.get(`/v1${path}`), importResource };
 };
 
@@ -29,7 +32,7 @@ const post = async (path: string, id: Record<string, unknown>) => {
     verified: false,
     root: `0x${"bb".repeat(32)}`,
   }));
-  const app = request(createApp({ apiCompile: fakeApiCompile({ verify }) }));
+  const app = request(createApp({ db: noDatabase, apiCompile: fakeApiCompile({ verify }) }));
   return { res: await app.post(`/v1${path}`).send({ ...id, files }), verify };
 };
 

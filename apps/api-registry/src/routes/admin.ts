@@ -5,11 +5,11 @@ import { notFound } from "miden-source-code-verification-utils/http-errors";
 
 import { cleanupPlaygroundResources } from "../lib/cleanup-playground.ts";
 import { ADMIN_TOKEN } from "../lib/constants.ts";
-import { getMaspStore } from "../storage/masp-store.ts";
+import { getDb } from "../lib/database.ts";
 
 // Operator routes, left out of the OpenAPI docs: the cleanup of the
-// playground's verifications. They run here because the Worker is what holds
-// the R2 and database bindings.
+// playground's verifications. They run here because the registry is what
+// holds the database.
 const router: Router = Router();
 
 // Hashed first so both sides have the same length, as `timingSafeEqual` needs.
@@ -31,9 +31,9 @@ const requireAdmin: RequestHandler = (req, res, next) => {
 router.use("/admin", requireAdmin);
 
 // Deletes the playground's verifications older than a day, and the packages
-// nothing references any more, with their artifacts.
+// nothing references any more. Their artifacts stay.
 router.post("/admin/playground/cleanup", async (req, res) => {
-  res.json(await cleanupPlaygroundResources({ maspStore: getMaspStore(req) }));
+  res.json(await cleanupPlaygroundResources({ db: getDb(req) }));
 });
 
 export default router;

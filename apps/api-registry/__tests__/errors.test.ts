@@ -1,8 +1,10 @@
-import { request } from "miden-source-code-verification-test-utils";
 import { describe, expect, it } from "vitest";
 
-const apiUrl = process.env.API_URL ?? "http://localhost:8081";
-const api = request(apiUrl);
+import { fakeApiCompile } from "./fake-api-compile.ts";
+import { useRegistry } from "./registry.ts";
+
+// In process: each of these is answered before any query or build.
+const { api } = useRegistry({ apiCompile: fakeApiCompile() });
 
 const networkId = process.env.NETWORK_ID ?? "mtst";
 

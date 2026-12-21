@@ -2,11 +2,13 @@ import cors from "cors";
 import express, { type Express } from "express";
 import { errorHandler, notFound } from "miden-source-code-verification-utils/http-errors";
 
-import { type Database, dbScope } from "./db/context.ts";
+import type { Database } from "./db/index.ts";
+import { openSqliteDatabase } from "./db/sqlite.ts";
 import { type ApiCompile, createHttpApiCompile } from "./lib/api-compile.ts";
 import {
   ALLOWED_ORIGINS,
   API_COMPILE_URL,
+  DATABASE_PATH,
   MASP_STORAGE_DIR,
   PORT,
   TRUST_PROXY_HOPS,
@@ -637,12 +639,11 @@ import { createFsMaspStore, type MaspStore } from "./storage/masp-store.ts";
 
 type CreateAppOptions = {
   /**
-   * When provided, every request runs inside its own database connection built
-   * by this factory and disposed when the response closes. Deployments that
-   * cannot share a connection across requests (e.g. Cloudflare Workers) supply
-   * this; the default Node server omits it and keeps the shared singleton.
+   * The registry's records. Defaults to the SQLite file at `DATABASE_PATH`,
+   * which `server.ts` migrates before it listens; deployments without a
+   * filesystem (e.g. Cloudflare Workers) supply their own database.
    */
-  requestDbFactory?: () => Database;
+  db?: Database;
   /**
    * Where compiled packages (`.masp`) are stored. Defaults to a local directory
    * (`MASP_STORAGE_DIR`); deployments without a filesystem (e.g. Cloudflare
@@ -691,7 +692,7 @@ const LIMITED_READS = [
 ];
 
 export const createApp = ({
-  requestDbFactory,
+  db,
   maspStore,
   apiCompile,
   rateLimiter = verificationLimit && createMemoryRateLimiter(verificationLimit),
@@ -700,20 +701,9 @@ export const createApp = ({
 }: CreateAppOptions = {}): Express => {
   const app = express();
   app.set("trust proxy", TRUST_PROXY_HOPS);
+  app.locals.db = db ?? openSqliteDatabase(DATABASE_PATH);
   app.locals.maspStore = maspStore ?? createFsMaspStore(MASP_STORAGE_DIR);
   app.locals.apiCompile = apiCompile ?? createHttpApiCompile(API_COMPILE_URL);
-
-  // Must run before the routers so the request-scoped db is set for the whole
-  // handler chain. No-op unless a factory is supplied.
-  if (requestDbFactory) {
-    app.use((_req, res, next) => {
-      const db = requestDbFactory();
-      res.once("close", () => {
-        void db.$client.end().catch(() => {});
-      });
-      dbScope.run(db, next);
-    });
-  }
 
   const allowedOrigins = ALLOWED_ORIGINS.split(",")
     .map((origin) => origin.trim())

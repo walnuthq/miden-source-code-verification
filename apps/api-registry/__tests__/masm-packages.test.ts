@@ -8,13 +8,14 @@ import {
   accounts,
   notes,
   readProjectFiles,
-  request,
 } from "miden-source-code-verification-test-utils";
 import type {
   Package,
   VerifiedAccountComponent,
 } from "miden-source-code-verification-utils/api-registry";
 import { describe, expect, it } from "vitest";
+
+import { useRegistry } from "./registry.ts";
 
 // The fixtures, deployed by `pnpm generate-fixtures` from the
 // projects in `examples`. The note's project depends on
@@ -23,8 +24,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const masmDir = path.resolve(__dirname, "../../api-compile/examples");
 
-const apiUrl = process.env.API_URL ?? "http://localhost:8081";
-const apiV1 = request(`${apiUrl}/v1`);
+// In process, with the real api-compile, which reads the fixtures on Testnet.
+const { apiV1 } = useRegistry();
 
 const networkId = process.env.NETWORK_ID ?? "mtst";
 

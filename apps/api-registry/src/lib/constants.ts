@@ -24,13 +24,14 @@ export const API_COMPILE_IMPORT_TIMEOUT_MS = 120_000;
 // normally arrives first; this one is for an api-compile that stops answering
 // altogether.
 export const API_COMPILE_BUILD_TIMEOUT_MS = 150_000;
-// Storing a compiled package takes well under a second. A verification holds a
-// transaction open meanwhile, so past this it fails rather than keep its
-// connection and locks.
+// Storing a compiled package takes well under a second. Past this, a
+// verification fails rather than wait on a store that hangs.
 export const MASP_PUT_TIMEOUT_MS = 30_000;
-export const DATABASE_URL =
-  process.env.DATABASE_URL ??
-  "postgres://miden-source-code-verification:miden_source_code_verification_dev_password@localhost:5432/miden-source-code-verification";
+// The SQLite file of the default database, created with its directory when
+// missing. Unused when the deployment supplies its own (see `createApp`).
+export const DATABASE_PATH = process.env.DATABASE_PATH ?? ".data/registry.sqlite";
+// The migrations the server applies to that file when it starts.
+export const MIGRATIONS_DIR = process.env.MIGRATIONS_DIR ?? "drizzle";
 // Directory of the default (filesystem) store for compiled packages. Unused
 // when the deployment supplies its own store (see `createApp`).
 export const MASP_STORAGE_DIR = process.env.MASP_STORAGE_DIR ?? ".masp";

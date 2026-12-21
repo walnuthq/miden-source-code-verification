@@ -1,35 +1,25 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import {
-  COUNTER_CONTRACT_ID,
-  readProjectFiles,
-  request,
-} from "miden-source-code-verification-test-utils";
-import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import { COUNTER_CONTRACT_ID, readProjectFiles } from "miden-source-code-verification-test-utils";
+import { describe, expect, it } from "vitest";
+
+import { packagesTable } from "../src/db/schema.ts";
+import { useRegistry } from "./registry.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 // The fixture account, verified from the examples with `examples` as the root.
 const examplesDir = path.resolve(__dirname, "../../api-compile/examples");
 
-const apiUrl = process.env.API_URL ?? "http://localhost:8081";
-const apiV1 = request(`${apiUrl}/v1`);
+// In process, with the real api-compile, which reads the fixtures on Testnet.
+const { apiV1, db } = useRegistry();
 
 const networkId = process.env.NETWORK_ID ?? "mtst";
 
 // A well-formed commitment no package is ever compiled to in these tests.
 const UNKNOWN_COMMITMENT = "0x1111111111111111111111111111111111111111111111111111111111111111";
-
-// Like setup.ts, to set rows up the way an older registry left them.
-const client = new Client({
-  connectionString:
-    process.env.DATABASE_URL ??
-    "postgresql://miden-source-code-verification:miden_source_code_verification_dev_password@localhost:5433/miden-source-code-verification",
-});
-beforeAll(() => client.connect());
-afterAll(() => client.end());
 
 // The counter fixture's package commitment, once verified.
 const verifyCounterContract = async (): Promise<string> => {
@@ -78,7 +68,11 @@ describe("GET /:networkId/packages/masp/:packageCommitment.masp", () => {
 
   it("names the download after the commitment for a nameless package", async () => {
     const commitment = await verifyCounterContract();
-    await client.query("UPDATE packages SET name = '' WHERE commitment = $1", [commitment]);
+    // As an older registry left some rows.
+    await db()
+      .update(packagesTable)
+      .set({ name: "" })
+      .where(eq(packagesTable.commitment, commitment));
 
     const res = await getMasp(`${commitment}.masp`);
     expect(res.status).toBe(200);
@@ -89,7 +83,7 @@ describe("GET /:networkId/packages/masp/:packageCommitment.masp", () => {
     const commitment = await verifyCounterContract();
     // The store keeps the file; only the row goes, as for a file the
     // registry holds without a package row.
-    await client.query("DELETE FROM packages WHERE commitment = $1", [commitment]);
+    await db().delete(packagesTable).where(eq(packagesTable.commitment, commitment));
 
     const res = await getMasp(`${commitment}.masp`);
     expect(res.status).toBe(200);

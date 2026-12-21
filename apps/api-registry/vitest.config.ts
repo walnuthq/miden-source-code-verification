@@ -5,8 +5,9 @@ export default defineConfig({
     environment: "node",
     include: ["__tests__/**/*.test.ts"],
     setupFiles: ["./__tests__/setup.ts"],
-    // Test files share one database; run them serially so the per-test
-    // TRUNCATE in setup.ts can't wipe rows another file is using.
+    // Each file has a database of its own, but several verify the same two
+    // fixtures through the one api-compile, which then reads Testnet: one file
+    // at a time keeps its helper tools within their timeout.
     fileParallelism: false,
     testTimeout: 120_000,
   },

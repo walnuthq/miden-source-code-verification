@@ -1,5 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
-import type { PgColumn } from "drizzle-orm/pg-core";
+import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { Page } from "miden-source-code-verification-utils/api-registry";
 
 import { parseRoot } from "./roots.ts";
@@ -12,10 +12,11 @@ const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 100;
 
 // Where a page ended: the creation time and id of its last record. The time is
-// to the microsecond, as Postgres stores it. A `Date` holds milliseconds, so a
-// cursor made from one would skip the records created earlier in the same
-// millisecond.
-type Cursor = { createdAt: string; id: string };
+// written to the microsecond, as Postgres stored it when the registry was on
+// it, so the cursors handed out then still parse. Records are now kept to the
+// millisecond: the last three digits are written as `000` and ignored when
+// read (docs/adr/0017-verified-records-are-listed-by-page.md).
+type Cursor = { createdAt: Date; id: string };
 
 /** What a list is asked for: at most `limit` records, from where `cursor` ended. */
 export type PageRequest = {
@@ -40,10 +41,10 @@ const CURSOR_PATTERN =
   /^([1-9]\d{3}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3})\d{3}_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 const encodeCursor = ({ createdAt, id }: Cursor) =>
-  Buffer.from(`${createdAt}_${id}`).toString("base64url");
+  Buffer.from(`${createdAt.toISOString().slice(0, -1)}000_${id}`).toString("base64url");
 
 // `undefined` for anything that isn't a page's `nextCursor`, or that names a
-// time that doesn't exist, which Postgres would refuse.
+// time that doesn't exist.
 const parseCursor = (value: unknown): Cursor | undefined => {
   if (typeof value !== "string") {
     return undefined;
@@ -54,14 +55,15 @@ const parseCursor = (value: unknown): Cursor | undefined => {
     return undefined;
   }
   // `Date` refuses an hour 25, and turns February 30 into March 2.
-  const time = new Date(`${milliseconds}Z`);
-  if (Number.isNaN(time.getTime()) || time.toISOString() !== `${milliseconds}Z`) {
+  const createdAt = new Date(`${milliseconds}Z`);
+  if (Number.isNaN(createdAt.getTime()) || createdAt.toISOString() !== `${milliseconds}Z`) {
     return undefined;
   }
-  const [createdAt = "", id = ""] = decoded.split("_");
-  const cursor = { createdAt, id };
+  const [written = "", id = ""] = decoded.split("_");
   // Decoding skips characters that aren't base64url.
-  return encodeCursor(cursor) === value ? cursor : undefined;
+  return Buffer.from(`${written}_${id}`).toString("base64url") === value
+    ? { createdAt, id }
+    : undefined;
 };
 
 /**
@@ -87,11 +89,7 @@ export const parsePageRequest = (
   return { request: { limit, cursor, packageCommitment } };
 };
 
-type ListedTable = { createdAt: PgColumn; id: PgColumn };
-
-/** The `cursorCreatedAt` that {@link toPage} needs of each row. */
-export const cursorCreatedAt = (table: ListedTable): SQL<string> =>
-  sql<string>`to_char(${table.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`;
+type ListedTable = { createdAt: SQLiteColumn; id: SQLiteColumn };
 
 /**
  * The records after `cursor`, newest first. Compared as a row, so that an
@@ -100,13 +98,13 @@ export const cursorCreatedAt = (table: ListedTable): SQL<string> =>
 export const isAfter =
   (cursor: Cursor) =>
   (table: ListedTable): SQL =>
-    sql`(${table.createdAt}, ${table.id}) < (${cursor.createdAt}::timestamp, ${cursor.id}::uuid)`;
+    sql`(${table.createdAt}, ${table.id}) < (${cursor.createdAt.getTime()}, ${cursor.id})`;
 
 /**
  * The page of at most `limit` items in `rows`, which were read with one more
  * than that, to know whether another page follows.
  */
-export const toPage = <Row extends { id: string; cursorCreatedAt: string }, Item>(
+export const toPage = <Row extends { id: string; createdAt: Date }, Item>(
   rows: Row[],
   limit: number,
   toItem: (row: Row) => Item,
@@ -116,8 +114,6 @@ export const toPage = <Row extends { id: string; cursorCreatedAt: string }, Item
   return {
     items: listed.map(toItem),
     nextCursor:
-      last && rows.length > limit
-        ? encodeCursor({ createdAt: last.cursorCreatedAt, id: last.id })
-        : null,
+      last && rows.length > limit ? encodeCursor({ createdAt: last.createdAt, id: last.id }) : null,
   };
 };
