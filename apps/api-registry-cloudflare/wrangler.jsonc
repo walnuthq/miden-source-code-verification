@@ -31,9 +31,7 @@
     {
       "binding": "DB",
       "database_name": "miden-source-code-verification-registry",
-      // Not created yet: the production database's id goes here at the
-      // cutover (spec/registry-on-d1.md), before this is merged.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "f43aa23d-36fd-4948-948d-7c70453092cd",
       "migrations_dir": "../api-registry/drizzle",
       "migrations_pattern": "../api-registry/drizzle/*/migration.sql",
     },
