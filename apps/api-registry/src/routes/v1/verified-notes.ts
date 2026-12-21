@@ -138,7 +138,7 @@ type VerifyNoteRequestBody = {
  *       "502":
  *         $ref: '#/components/responses/CompilerUnavailable'
  *       "503":
- *         $ref: '#/components/responses/CompilerUnavailable'
+ *         $ref: '#/components/responses/Busy'
  *       "504":
  *         $ref: '#/components/responses/CompilerUnavailable'
  */

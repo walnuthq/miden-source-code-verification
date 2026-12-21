@@ -40,6 +40,10 @@ export const BRIEF_CACHE_CONTROL = "public, max-age=60";
 // Bearer token for the `/admin` routes (the playground cleanup). They answer
 // 404 when it's unset, so a deployment without it exposes none of them.
 export const ADMIN_TOKEN = process.env.ADMIN_TOKEN ?? "";
+// Set to anything, the registry records nothing: the verification routes and
+// the playground cleanup answer 503 (lib/pause.ts), for the time of a
+// maintenance that must find the records unchanged. Reads go on.
+export const VERIFICATIONS_PAUSED = (process.env.VERIFICATIONS_PAUSED ?? "") !== "";
 // How many verifications one client address may request per window, answered
 // with a 429 past it (lib/rate-limit.ts). Unset or 0: no limit.
 export const VERIFY_RATE_LIMIT = countFrom("VERIFY_RATE_LIMIT", 0);

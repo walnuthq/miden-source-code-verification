@@ -41,7 +41,7 @@ The networks served are Testnet (`mtst`, the default), Devnet (`mdev`) and Mainn
 - **A verified project holds its code.** MASM can invoke a procedure by its MAST root alone. `POST /verify` answers `400`, naming the roots, when the package matches the resource but invokes a procedure whose code is neither in the project (its own or a path dependency's) nor in the core, protocol, kernel and standards packages `miden-assemble` links ([ADR 0015](docs/adr/0015-a-verified-project-holds-its-code.md)). Adding the project that defines the procedure as a path dependency resolves it. `POST /compile` builds such a project as before.
 - **Timings in the answer.** `POST /compile` answers with a `Server-Timing` header: how long, in ms, the build spent on `assemble`, `tools` (reading the package) and `cleanup`. The rest of the request time is the queue, the network and a container waking up.
 - **Nothing is left behind.** Each request's copy of the project and its package are deleted before it is answered. On `SIGTERM`, api-compile stops taking requests, finishes the ones in flight, then exits.
-- **Outages are reported as outages.** When api-compile is unreachable, busy or too slow, the registry answers `502`, `503` (keeping `Retry-After`) or `504`, instead of a `500`, or a `404` on the id-keyed reads. The web-verifier retries a `503` up to 3 times, showing a countdown, and the web-viewer shows a `502`–`504` as a temporary error rather than as "not verified".
+- **Outages are reported as outages.** When api-compile is unreachable, busy or too slow, the registry answers `502`, `503` (keeping `Retry-After`) or `504`, instead of a `500`, or a `404` on the id-keyed reads. It answers a `503` of its own while its verifications are [paused](#pausing-verifications). The web-verifier retries a `503` up to 3 times, showing a countdown, and the web-viewer shows a `502`–`504` as a temporary error rather than as "not verified".
 - **Verifications are limited per client.** The registry's two `POST` routes can answer `429` with `Retry-After`, before they read the body, once one client address has requested too many verifications ([ADR 0016](docs/adr/0016-rate-limiting-and-api-keys.md)). The two lists and the package lookup share a separate limit ([ADR 0017](docs/adr/0017-verified-records-are-listed-by-page.md)). Other reads and api-compile are not limited. The web-verifier shows the `429` and doesn't resend the request. See [Rate limiting](#rate-limiting) for the settings.
 - **"Not found" means not found.** `miden-import` and `miden-verifier` exit with `2` when the request can never succeed (the resource isn't on-chain or is private, the ID is invalid, the networks don't match, the package can't be read) and with `1` for anything a retry may fix (a node or RPC error, a store error). api-compile's `GET /:networkId/import/:resourceId` answers `404` only for exit `2`, and `502` for any other failure, including the tool timeout and a run that exited `0` without printing its result. `POST /verify` answers `400` and `502` for the same two cases. A transient failure therefore reaches registry clients as a `502`, not as a missing record.
 
@@ -254,6 +254,26 @@ The registry limits how many verifications one client address may request, and, 
 Behind a reverse proxy, set `TRUST_PROXY_HOPS` with the limits: at `0` every client has the proxy's address, so all of them share one budget. Set higher than the real number, it lets a client forge its address. The count is in memory, so several registry processes each keep their own.
 
 On Cloudflare the limits are 30 verifications and 60 pages or packages per 60 seconds, set by the same variables in `apps/api-registry-cloudflare/wrangler.jsonc`, and a Durable Object per address and limit keeps the count. `TRUST_PROXY_HOPS` stays unset there. A Worker that calls the registry for its users passes each one's address as `x-real-ip`, which Cloudflare honours only within the same zone; otherwise its users share one budget with every other Worker. The web-viewer does so for the lists and the package lookup, with the address it finds in the request header that `VISITOR_ADDRESS_HEADER` names: `cf-connecting-ip` on Cloudflare, unset elsewhere. Elsewhere the registry ignores `x-real-ip`, so with a `READ_RATE_LIMIT` all of a self-hosted web-viewer's visitors share one budget.
+
+### Pausing verifications
+
+For a maintenance that must find the records unchanged, such as moving the database, set `VERIFICATIONS_PAUSED` to anything. The two verification routes and `POST /admin/playground/cleanup` then answer `503`, `{ "error": "verifications are paused, retry later" }` and `Retry-After: 60`, before the rate limit, the admin check and the body, and every read goes on. Unset or empty, nothing is paused; any other value pauses, `0` and `false` included.
+
+The registry reads it when it starts. With compose, pass it on from the shell and start the service again:
+
+```bash
+VERIFICATIONS_PAUSED=1 docker compose up -d api-registry   # pause
+docker compose up -d api-registry                           # resume
+```
+
+On Cloudflare it is a secret, not a variable of `wrangler.jsonc`, so setting or deleting it takes effect at once, with no deploy, and a deploy in between keeps it. From `apps/api-registry-cloudflare`:
+
+```bash
+pnpm exec wrangler secret put VERIFICATIONS_PAUSED      # pause: type any value
+pnpm exec wrangler secret delete VERIFICATIONS_PAUSED   # resume
+```
+
+A verification or a cleanup already under way when the pause starts still changes the records, so wait 10 minutes before relying on them. The web-verifier resends a `503` up to 3 times, a minute apart here, then shows it as a busy verifier.
 
 ### Cleaning up playground verifications
 

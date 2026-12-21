@@ -10,7 +10,9 @@ import {
   MASP_STORAGE_DIR,
   PORT,
   TRUST_PROXY_HOPS,
+  VERIFICATIONS_PAUSED,
 } from "./lib/constants.ts";
+import { refuseWhilePaused } from "./lib/pause.ts";
 import { hideQueryErrors } from "./lib/query-errors.ts";
 import {
   createMemoryRateLimiter,
@@ -550,6 +552,25 @@ import { createFsMaspStore, type MaspStore } from "./storage/masp-store.ts";
  *             properties:
  *               error:
  *                 type: string
+ *     Busy:
+ *       description: >
+ *         Either the compilation service is busy, or the registry's operator
+ *         has paused verifications for a maintenance (`verifications are
+ *         paused, retry later`): nothing was verified or recorded. Both are
+ *         temporary: send the same request again after the number of seconds
+ *         in `Retry-After`.
+ *       headers:
+ *         Retry-After:
+ *           description: Seconds to wait before retrying.
+ *           schema:
+ *             type: integer
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               error:
+ *                 type: string
  *     RateLimited:
  *       description: >
  *         The client requested too many verifications (`too many verifications,
@@ -645,7 +666,20 @@ type CreateAppOptions = {
    * Defaults to no limit when `READ_RATE_LIMIT` is unset.
    */
   readRateLimiter?: RateLimiter;
+  /**
+   * Whether the registry refuses to change its records: verifications and the
+   * playground cleanup answer `503`. Defaults to whether `VERIFICATIONS_PAUSED`
+   * is set.
+   */
+  verificationsPaused?: boolean;
 };
+
+// The two routes a verification is asked on.
+const VERIFICATION_ROUTES = ["/v1/:networkId/verified-accounts", "/v1/:networkId/verified-notes"];
+
+// Every route that changes the records, which a pause refuses: a verification
+// adds some, and the playground cleanup deletes some.
+const RECORD_CHANGING_ROUTES = [...VERIFICATION_ROUTES, "/admin/playground/cleanup"];
 
 // The reads that are limited, against one budget: the lists, which make walking
 // the registry cheap, and the package lookup, which counts records. A lookup by
@@ -662,6 +696,7 @@ export const createApp = ({
   apiCompile,
   rateLimiter = verificationLimit && createMemoryRateLimiter(verificationLimit),
   readRateLimiter = readLimit && createMemoryRateLimiter(readLimit),
+  verificationsPaused = VERIFICATIONS_PAUSED,
 }: CreateAppOptions = {}): Express => {
   const app = express();
   app.set("trust proxy", TRUST_PROXY_HOPS);
@@ -692,13 +727,16 @@ export const createApp = ({
     }),
   );
 
-  // After `cors`, so a browser can read the refusal, and before the body of a
-  // refused request is parsed.
+  // After `cors`, so a browser can read the refusal. Before the rate limit, so
+  // a refused request costs the client none of its budget, and before the
+  // admin check: the cleanup says it is paused to anyone.
+  if (verificationsPaused) {
+    app.post(RECORD_CHANGING_ROUTES, refuseWhilePaused);
+  }
+
+  // After `cors` too, and before the body of a refused request is parsed.
   if (rateLimiter) {
-    app.post(
-      ["/v1/:networkId/verified-accounts", "/v1/:networkId/verified-notes"],
-      limitVerifications(rateLimiter),
-    );
+    app.post(VERIFICATION_ROUTES, limitVerifications(rateLimiter));
   }
   if (readRateLimiter) {
     app.get(LIMITED_READS, limitReads(readRateLimiter));
