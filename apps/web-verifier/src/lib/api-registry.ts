@@ -10,8 +10,9 @@ import type { ResourceId } from "miden-source-code-verification-utils/resource-i
 // A refused request is an `error` message for the form, worded for the user
 // when it is about the verifier rather than the submitted sources.
 
-// A busy verifier answers 503 with `Retry-After`; the request is resent that
-// many times before giving up with the busy message.
+// A busy verifier answers 503 with `Retry-After`, as does a registry whose
+// verifications are paused; the request is resent that many times before
+// giving up with the busy message.
 export const MAX_BUSY_RETRIES = 3;
 
 // Messages for failures that aren't about the submitted sources.

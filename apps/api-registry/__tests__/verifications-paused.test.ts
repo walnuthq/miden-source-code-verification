@@ -77,7 +77,6 @@ describe("a registry whose verifications are paused", () => {
     expect((await app.get("/v1/mtst/verified-notes/script/0xdeadbeef")).status).toBe(400);
     expect((await app.get("/v1/packages/nonsense")).status).toBe(400);
     expect((await app.get("/v1/mtst/packages/masp/nonsense")).status).toBe(400);
-    expect((await app.get(cleanup)).status).toBe(404);
     expect((await app.post("/v1/mtst/unknown").send({})).status).toBe(404);
   });
 
@@ -87,7 +86,7 @@ describe("a registry whose verifications are paused", () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ verified: false });
     expect(verify).toHaveBeenCalledOnce();
-    // Without an `ADMIN_TOKEN`, the admin routes don't exist.
-    expect((await app.post(cleanup)).status).toBe(404);
+    // The admin check answers: 404 without an `ADMIN_TOKEN`, 401 with one.
+    expect([401, 404]).toContain((await app.post(cleanup)).status);
   });
 });

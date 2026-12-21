@@ -5,13 +5,6 @@ import { HttpError } from "miden-source-code-verification-utils/http-errors";
 // when it ends.
 const RETRY_AFTER_SECONDS = 60;
 
-/** The routes that change the records, which a pause refuses. */
-export const PAUSED_ROUTES = [
-  "/v1/:networkId/verified-accounts",
-  "/v1/:networkId/verified-notes",
-  "/admin/playground/cleanup",
-];
-
 export class VerificationsPausedError extends HttpError {
   constructor() {
     super(503, "verifications are paused, retry later", {

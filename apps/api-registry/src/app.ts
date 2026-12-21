@@ -12,7 +12,7 @@ import {
   TRUST_PROXY_HOPS,
   VERIFICATIONS_PAUSED,
 } from "./lib/constants.ts";
-import { PAUSED_ROUTES, refuseWhilePaused } from "./lib/pause.ts";
+import { refuseWhilePaused } from "./lib/pause.ts";
 import { hideQueryErrors } from "./lib/query-errors.ts";
 import {
   createMemoryRateLimiter,
@@ -674,6 +674,13 @@ type CreateAppOptions = {
   verificationsPaused?: boolean;
 };
 
+// The two routes a verification is asked on.
+const VERIFICATION_ROUTES = ["/v1/:networkId/verified-accounts", "/v1/:networkId/verified-notes"];
+
+// Every route that changes the records, which a pause refuses: a verification
+// adds some, and the playground cleanup deletes some.
+const RECORD_CHANGING_ROUTES = [...VERIFICATION_ROUTES, "/admin/playground/cleanup"];
+
 // The reads that are limited, against one budget: the lists, which make walking
 // the registry cheap, and the package lookup, which counts records. A lookup by
 // id or by root, or a `.masp`, is not.
@@ -724,15 +731,12 @@ export const createApp = ({
   // a refused request costs the client none of its budget, and before the
   // admin check: the cleanup says it is paused to anyone.
   if (verificationsPaused) {
-    app.post(PAUSED_ROUTES, refuseWhilePaused);
+    app.post(RECORD_CHANGING_ROUTES, refuseWhilePaused);
   }
 
   // After `cors` too, and before the body of a refused request is parsed.
   if (rateLimiter) {
-    app.post(
-      ["/v1/:networkId/verified-accounts", "/v1/:networkId/verified-notes"],
-      limitVerifications(rateLimiter),
-    );
+    app.post(VERIFICATION_ROUTES, limitVerifications(rateLimiter));
   }
   if (readRateLimiter) {
     app.get(LIMITED_READS, limitReads(readRateLimiter));

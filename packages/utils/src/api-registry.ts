@@ -180,7 +180,8 @@ export const packageMaspPath = (networkId: string, commitment: string) =>
 // ─── A busy registry ────────────────────────────────────────────────────────
 
 // A registry whose compiler is busy answers 503 and passes its `Retry-After`
-// through: the seconds to wait before sending the same request again. Read
+// through: the seconds to wait before sending the same request again. One
+// whose verifications are paused answers the same way, with its own. Read
 // within bounds, so a missing or odd header waits half a minute and a long one
 // no more than two.
 const DEFAULT_RETRY_AFTER_SECONDS = 30;
