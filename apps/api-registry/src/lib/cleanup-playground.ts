@@ -7,8 +7,8 @@ import {
   verifiedAccountComponentTable,
   verifiedNoteScriptTable,
 } from "../db/schema.ts";
+import { unreferencedPackage } from "../db/unreferenced-package.ts";
 import { PLAYGROUND_SOURCE, PLAYGROUND_TTL_MS } from "./playground.ts";
-import { unreferencedPackage } from "./verify-resource.ts";
 
 // Removes the playground's verified account components and notes older than
 // `PLAYGROUND_TTL_MS`, then every account code without a component and every

@@ -1,4 +1,4 @@
-import { and, eq, notExists, type SQL, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import type { VerifyResponse } from "miden-source-code-verification-utils/api-compile";
 import { HttpError } from "miden-source-code-verification-utils/http-errors";
 import type { Project } from "miden-source-code-verification-utils/project";
@@ -10,6 +10,7 @@ import {
   verifiedAccountComponentTable,
   verifiedNoteScriptTable,
 } from "../db/schema.ts";
+import { unreferencedPackage } from "../db/unreferenced-package.ts";
 import type { MaspStore } from "../storage/masp-store.ts";
 import type { ApiCompile } from "./api-compile.ts";
 import { MASP_PUT_TIMEOUT_MS } from "./constants.ts";
@@ -53,23 +54,6 @@ const rowBytes = (values: PackageValues) =>
     0,
   );
 
-// The packages no verified account component or note references.
-export const unreferencedPackage = (db: Database) =>
-  and(
-    notExists(
-      db
-        .select({ id: verifiedAccountComponentTable.id })
-        .from(verifiedAccountComponentTable)
-        .where(eq(verifiedAccountComponentTable.packageId, packagesTable.id)),
-    ),
-    notExists(
-      db
-        .select({ id: verifiedNoteScriptTable.id })
-        .from(verifiedNoteScriptTable)
-        .where(eq(verifiedNoteScriptTable.packageId, packagesTable.id)),
-    ),
-  );
-
 // What records a verification, for each kind of resource: the source of the
 // record its root already has, and the statements that insert it.
 type Recording = {
@@ -81,7 +65,7 @@ type Recording = {
   insertRecord(): ReturnType<typeof insertNote> | ReturnType<typeof insertAccountComponent>;
 };
 
-type RecordKey = {
+type NewRecord = {
   networkId: string;
   root: string;
   commitment: string;
@@ -93,7 +77,7 @@ type RecordKey = {
 const packageIdOf = (commitment: string): SQL<string> =>
   sql`(select ${packagesTable.id} from ${packagesTable} where ${packagesTable.commitment} = ${commitment})`;
 
-const insertAccountCode = (db: Database, { networkId, root }: RecordKey) =>
+const insertAccountCode = (db: Database, { networkId, root }: NewRecord) =>
   db
     .insert(verifiedAccountCodeTable)
     .values({ networkId, code: root })
@@ -108,7 +92,7 @@ const insertAccountCode = (db: Database, { networkId, root }: RecordKey) =>
 // and returns no row: already verified.
 const insertAccountComponent = (
   db: Database,
-  { networkId, root, commitment, source }: RecordKey,
+  { networkId, root, commitment, source }: NewRecord,
 ) => {
   const now = new Date();
   const insert = db.insert(verifiedAccountComponentTable).values({
@@ -136,7 +120,7 @@ const insertAccountComponent = (
 
 // Keyed on the script root alone, so a taken-over record also takes this
 // verification's package. Otherwise as `insertAccountComponent`.
-const insertNote = (db: Database, { networkId, root, commitment, source }: RecordKey) => {
+const insertNote = (db: Database, { networkId, root, commitment, source }: NewRecord) => {
   const now = new Date();
   const insert = db.insert(verifiedNoteScriptTable).values({
     networkId,
@@ -165,7 +149,7 @@ const insertNote = (db: Database, { networkId, root, commitment, source }: Recor
   ).returning({ id: verifiedNoteScriptTable.id });
 };
 
-const recordingOf = (db: Database, kind: Resource["kind"], key: RecordKey): Recording =>
+const recordingOf = (db: Database, kind: Resource["kind"], record: NewRecord): Recording =>
   kind === "account"
     ? {
         alreadyVerified: "account component already verified",
@@ -179,15 +163,15 @@ const recordingOf = (db: Database, kind: Resource["kind"], key: RecordKey): Reco
             )
             .where(
               and(
-                eq(verifiedAccountCodeTable.networkId, key.networkId),
-                eq(verifiedAccountCodeTable.code, key.root),
-                eq(verifiedAccountComponentTable.packageCommitment, key.commitment),
+                eq(verifiedAccountCodeTable.networkId, record.networkId),
+                eq(verifiedAccountCodeTable.code, record.root),
+                eq(verifiedAccountComponentTable.packageCommitment, record.commitment),
               ),
             );
           return existing?.source;
         },
-        insertParent: insertAccountCode(db, key),
-        insertRecord: () => insertAccountComponent(db, key),
+        insertParent: insertAccountCode(db, record),
+        insertRecord: () => insertAccountComponent(db, record),
       }
     : {
         alreadyVerified: "note already verified",
@@ -197,13 +181,13 @@ const recordingOf = (db: Database, kind: Resource["kind"], key: RecordKey): Reco
             .from(verifiedNoteScriptTable)
             .where(
               and(
-                eq(verifiedNoteScriptTable.networkId, key.networkId),
-                eq(verifiedNoteScriptTable.script, key.root),
+                eq(verifiedNoteScriptTable.networkId, record.networkId),
+                eq(verifiedNoteScriptTable.script, record.root),
               ),
             );
           return existing?.source;
         },
-        insertRecord: () => insertNote(db, key),
+        insertRecord: () => insertNote(db, record),
       };
 
 // Whether a verification from `source` leaves a record of `existing` source as

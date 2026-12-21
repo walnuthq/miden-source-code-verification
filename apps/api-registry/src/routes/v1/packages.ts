@@ -2,8 +2,8 @@ import { Router } from "express";
 import { maspDownloadName, parseMaspKey } from "miden-source-code-verification-utils/api-registry";
 import { HttpError } from "miden-source-code-verification-utils/http-errors";
 
+import { getDb } from "../../db/index.ts";
 import { BRIEF_CACHE_CONTROL } from "../../lib/constants.ts";
-import { getDb } from "../../lib/database.ts";
 import { parseRoot } from "../../lib/roots.ts";
 import { getPackageUse } from "../../lib/verified-record.ts";
 import { getMaspStore } from "../../storage/masp-store.ts";

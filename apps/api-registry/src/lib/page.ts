@@ -38,7 +38,7 @@ const parseLimit = (value: unknown) => {
 };
 
 const CURSOR_PATTERN =
-  /^([1-9]\d{3}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3})\d{3}_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+  /^([1-9]\d{3}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3})\d{3}_([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 
 const encodeCursor = ({ createdAt, id }: Cursor) =>
   Buffer.from(`${createdAt.toISOString().slice(0, -1)}000_${id}`).toString("base64url");
@@ -50,8 +50,8 @@ const parseCursor = (value: unknown): Cursor | undefined => {
     return undefined;
   }
   const decoded = Buffer.from(value, "base64url").toString();
-  const milliseconds = CURSOR_PATTERN.exec(decoded)?.[1];
-  if (milliseconds === undefined) {
+  const [, milliseconds, id] = CURSOR_PATTERN.exec(decoded) ?? [];
+  if (milliseconds === undefined || id === undefined) {
     return undefined;
   }
   // `Date` refuses an hour 25, and turns February 30 into March 2.
@@ -59,11 +59,8 @@ const parseCursor = (value: unknown): Cursor | undefined => {
   if (Number.isNaN(createdAt.getTime()) || createdAt.toISOString() !== `${milliseconds}Z`) {
     return undefined;
   }
-  const [written = "", id = ""] = decoded.split("_");
   // Decoding skips characters that aren't base64url.
-  return Buffer.from(`${written}_${id}`).toString("base64url") === value
-    ? { createdAt, id }
-    : undefined;
+  return Buffer.from(decoded).toString("base64url") === value ? { createdAt, id } : undefined;
 };
 
 /**

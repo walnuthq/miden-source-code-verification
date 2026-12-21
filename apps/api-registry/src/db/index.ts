@@ -1,9 +1,13 @@
 import type { BatchItem, BatchResponse } from "drizzle-orm/batch";
 import type { SQLiteAsyncDatabase } from "drizzle-orm/sqlite-core/async/db";
+import type { Request } from "express";
 
 import type { relations } from "./relations.ts";
 
 export { relations } from "./relations.ts";
+
+/** The database `createApp` attached to the app handling `req`. */
+export const getDb = (req: Request): Database => req.app.locals.db;
 
 /** A statement built on a {@link Database}, not yet run. */
 export type Statement = BatchItem<"sqlite">;

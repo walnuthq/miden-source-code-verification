@@ -3,9 +3,9 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { type RequestHandler, Router } from "express";
 import { notFound } from "miden-source-code-verification-utils/http-errors";
 
+import { getDb } from "../db/index.ts";
 import { cleanupPlaygroundResources } from "../lib/cleanup-playground.ts";
 import { ADMIN_TOKEN } from "../lib/constants.ts";
-import { getDb } from "../lib/database.ts";
 
 // Operator routes, left out of the OpenAPI docs: the cleanup of the
 // playground's verifications. They run here because the registry is what

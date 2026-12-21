@@ -30,8 +30,9 @@ export const MASP_PUT_TIMEOUT_MS = 30_000;
 // The SQLite file of the default database, created with its directory when
 // missing. Unused when the deployment supplies its own (see `createApp`).
 export const DATABASE_PATH = process.env.DATABASE_PATH ?? ".data/registry.sqlite";
-// The migrations the server applies to that file when it starts.
-export const MIGRATIONS_DIR = process.env.MIGRATIONS_DIR ?? "drizzle";
+// The migrations the server applies to that file when it starts: the package's
+// `drizzle` folder, which is in the directory the server runs from.
+export const MIGRATIONS_DIR = "drizzle";
 // Directory of the default (filesystem) store for compiled packages. Unused
 // when the deployment supplies its own store (see `createApp`).
 export const MASP_STORAGE_DIR = process.env.MASP_STORAGE_DIR ?? ".masp";

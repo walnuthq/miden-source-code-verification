@@ -2,10 +2,10 @@ import { Router } from "express";
 import { openProject } from "miden-source-code-verification-utils/project";
 import { hasValidId } from "miden-source-code-verification-utils/resource-id";
 
+import { getDb } from "../../db/index.ts";
 import { abortOnClose } from "../../lib/abort-on-close.ts";
 import { getApiCompile } from "../../lib/api-compile.ts";
 import { BRIEF_CACHE_CONTROL } from "../../lib/constants.ts";
-import { getDb } from "../../lib/database.ts";
 import { parsePageRequest } from "../../lib/page.ts";
 import { parseRoot } from "../../lib/roots.ts";
 import {

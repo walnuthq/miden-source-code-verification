@@ -39,7 +39,7 @@ FROM base AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build --chown=node:node /prod/api-registry .
-# The migrations (MIGRATIONS_DIR defaults to ./drizzle), which the server
+# The migrations, which the server reads from ./drizzle and
 # applies to its SQLite file as it starts.
 COPY --from=build --chown=node:node /repo/apps/api-registry/drizzle ./drizzle
 # The database's directory (see DATABASE_PATH) and the default MASP store (see

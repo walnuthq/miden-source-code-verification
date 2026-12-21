@@ -391,11 +391,13 @@ export const verifyResourceCases = (useDatabase: UseDatabase) => {
 
     it("stores the artifact again for a package whose row has none", async () => {
       await verifyBuilt(NOTE, built(), `0x${"01".repeat(32)}`);
-      await store().delete(COMMITMENT);
+      // The store lost it.
+      vi.spyOn(store(), "get").mockResolvedValueOnce(null);
+      const put = vi.spyOn(store(), "put");
 
       expect(await verifyBuilt(NOTE, built(), `0x${"02".repeat(32)}`)).toBe(true);
 
-      expect(await store().get(COMMITMENT)).not.toBeNull();
+      expect(put).toHaveBeenCalledWith(COMMITMENT, expect.anything());
     });
 
     describe("a package near the size a row may have", () => {
