@@ -17,6 +17,9 @@
     // The same for reads of the lists and the package lookup.
     "READ_RATE_LIMIT": "60",
     "READ_RATE_LIMIT_WINDOW_SECONDS": "60",
+    // VERIFICATIONS_PAUSED is deliberately not here: it is a secret (`wrangler
+    // secret put`), so that pausing and resuming need no deploy, and a deploy
+    // doesn't resume (README "Pausing verifications").
   },
   // Edge connection pooler in front of the origin Postgres. The origin
   // connection string is configured on the Hyperdrive resource itself

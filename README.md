@@ -255,6 +255,26 @@ Behind a reverse proxy, set `TRUST_PROXY_HOPS` with the limits: at `0` every cli
 
 On Cloudflare the limits are 30 verifications and 60 pages or packages per 60 seconds, set by the same variables in `apps/api-registry-cloudflare/wrangler.jsonc`, and a Durable Object per address and limit keeps the count. `TRUST_PROXY_HOPS` stays unset there. A Worker that calls the registry for its users passes each one's address as `x-real-ip`, which Cloudflare honours only within the same zone; otherwise its users share one budget with every other Worker. The web-viewer does so for the lists and the package lookup, with the address it finds in the request header that `VISITOR_ADDRESS_HEADER` names: `cf-connecting-ip` on Cloudflare, unset elsewhere. Elsewhere the registry ignores `x-real-ip`, so with a `READ_RATE_LIMIT` all of a self-hosted web-viewer's visitors share one budget.
 
+### Pausing verifications
+
+For a maintenance that must find the records unchanged, such as moving the database, set `VERIFICATIONS_PAUSED` to anything. The two verification routes and `POST /admin/playground/cleanup` then answer `503`, `{ "error": "verifications are paused, retry later" }` and `Retry-After: 60`, before the rate limit, the admin check and the body, and every read goes on. Unset or empty, nothing is paused; any other value pauses, `0` and `false` included.
+
+The registry reads it when it starts. With compose, pass it on from the shell and start the service again:
+
+```bash
+VERIFICATIONS_PAUSED=1 docker compose up -d api-registry   # pause
+docker compose up -d api-registry                           # resume
+```
+
+On Cloudflare it is a secret, not a variable of `wrangler.jsonc`, so setting or deleting it takes effect at once, with no deploy, and a deploy in between keeps it. From `apps/api-registry-cloudflare`:
+
+```bash
+pnpm exec wrangler secret put VERIFICATIONS_PAUSED      # pause: type any value
+pnpm exec wrangler secret delete VERIFICATIONS_PAUSED   # resume
+```
+
+A verification already under way when the pause starts still records: one takes 3 minutes at the very most (the build's timeout, then the artifact's), so wait that long before relying on the records. The web-verifier resends a `503` up to 3 times, a minute apart here, then shows it as a busy verifier.
+
 ### Cleaning up playground verifications
 
 The Miden playground verifies throwaway deploys with `source: "miden-playground"`. `POST /admin/playground/cleanup` deletes those older than 24 hours (by when the component or note was verified). It needs `Authorization: Bearer $ADMIN_TOKEN` and answers 404 when the registry has no `ADMIN_TOKEN`; on Cloudflare, set it with `wrangler secret put ADMIN_TOKEN`:

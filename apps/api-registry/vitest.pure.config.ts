@@ -12,6 +12,7 @@ export default defineConfig({
       "__tests__/query-errors.test.ts",
       "__tests__/rate-limit.test.ts",
       "__tests__/resource-ids.test.ts",
+      "__tests__/verifications-paused.test.ts",
     ],
   },
 });

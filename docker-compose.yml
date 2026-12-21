@@ -84,6 +84,9 @@ services:
       - READ_RATE_LIMIT
       - READ_RATE_LIMIT_WINDOW_SECONDS
       - TRUST_PROXY_HOPS
+      # Pauses verifications and the playground cleanup (README "Pausing
+      # verifications"), passed on from the shell too. Unset, nothing is paused.
+      - VERIFICATIONS_PAUSED
     # Compiled packages (.masp) live outside Postgres; keep them across restarts.
     volumes:
       - miden-source-code-verification-masp:/data/masp
