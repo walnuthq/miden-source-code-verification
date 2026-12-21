@@ -150,8 +150,8 @@ const readVerifiedAccount = async (
 ): Promise<VerifiedAccount> => {
   // One statement, so the account and its components are of the same moment:
   // between two reads, a cleanup would answer an account with no component.
-  // Not a batch: on D1 a batched join answers its columns by name, and those
-  // two tables share some.
+  // Not a batch: a store may answer a batched join's columns by name, and
+  // those tables share some (docs/claude/database-migrations.md).
   const rows = await db
     .select({
       account: getColumns(verifiedAccountCodeTable),
