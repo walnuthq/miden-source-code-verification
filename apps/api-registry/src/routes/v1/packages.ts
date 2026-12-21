@@ -146,7 +146,7 @@ router.get("/packages/:commitment", async (req, res) => {
  *                 error:
  *                   type: string
  *       "404":
- *         description: No package recorded for the given commitment.
+ *         description: No package stored for the given commitment.
  *         content:
  *           application/json:
  *             schema:

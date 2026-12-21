@@ -75,9 +75,10 @@ export const unreferencedPackage = (db: Database) =>
 type Recording = {
   alreadyVerified: string;
   existingSource(): Promise<string | undefined>;
-  /** The statements before the record's own, if any. */
+  /** The statement before the record's own, if any. */
   insertParent?: ReturnType<typeof insertAccountCode>;
-  insertRecord: ReturnType<typeof insertNote> | ReturnType<typeof insertAccountComponent>;
+  /** Built when the record is about to be inserted: it carries the time. */
+  insertRecord(): ReturnType<typeof insertNote> | ReturnType<typeof insertAccountComponent>;
 };
 
 type RecordKey = {
@@ -186,7 +187,7 @@ const recordingOf = (db: Database, kind: Resource["kind"], key: RecordKey): Reco
           return existing?.source;
         },
         insertParent: insertAccountCode(db, key),
-        insertRecord: insertAccountComponent(db, key),
+        insertRecord: () => insertAccountComponent(db, key),
       }
     : {
         alreadyVerified: "note already verified",
@@ -202,7 +203,7 @@ const recordingOf = (db: Database, kind: Resource["kind"], key: RecordKey): Reco
             );
           return existing?.source;
         },
-        insertRecord: insertNote(db, key),
+        insertRecord: () => insertNote(db, key),
       };
 
 // Whether a verification from `source` leaves a record of `existing` source as
@@ -323,16 +324,14 @@ export const verifyResource = async ({
   const deleteUnusedPackage = db
     .delete(packagesTable)
     .where(and(eq(packagesTable.commitment, commitment), unreferencedPackage(db)));
+  // After the artifact, which can take a while: the record's time is when it
+  // is inserted.
+  const insertRecord = recording.insertRecord();
   const [inserted] = recording.insertParent
     ? (
-        await db.batch([
-          insertPackage,
-          recording.insertParent,
-          recording.insertRecord,
-          deleteUnusedPackage,
-        ])
+        await db.batch([insertPackage, recording.insertParent, insertRecord, deleteUnusedPackage])
       )[2]
-    : (await db.batch([insertPackage, recording.insertRecord, deleteUnusedPackage]))[1];
+    : (await db.batch([insertPackage, insertRecord, deleteUnusedPackage]))[1];
   if (!inserted) {
     throw new HttpError(409, recording.alreadyVerified);
   }

@@ -118,7 +118,8 @@ type VerifyAccountRequestBody = {
  *                 error:
  *                   type: string
  *       "413":
- *         description: The request body is larger than 1 MB.
+ *         description: The request body is larger than 1 MB, or the project builds
+ *           into a package too large to record (`project too large to record`).
  *         content:
  *           application/json:
  *             schema:

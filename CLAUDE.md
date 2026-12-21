@@ -15,7 +15,7 @@ Before working in one of these areas, read its file in `docs/claude/`. Their rul
 # Rules that bite outside their area
 
 - The Node packages run their TypeScript on Node 26 directly, with no tsx, and `tsc` rewrites `.ts` imports to `.js` on build, so their relative imports end in `.ts`, which oxlint requires (`import/extensions`, scoped in `.oxlintrc.json`).
-- The api-compile and api-registry suites test whatever listens on `localhost:8080`/`8081`, normally the docker compose stack: rebuild it (`docker compose up -d --build`) before testing a server change, or they test the old images.
+- The api-compile suite tests whatever listens on `localhost:8080`, normally the docker compose stack, and the api-registry suite runs the registry in process but calls that same api-compile: rebuild it (`docker compose up -d --build`) before testing an api-compile change, or they test the old image. No suite reads the compose registry.
 - Check web-viewer and web-verifier changes against their dev servers (`pnpm --filter ./apps/<app> dev`), not by rebuilding the compose images: a UI change needs no container rebuild. Rebuild api-compile or api-registry for a server change, as above; for api-compile that includes its Rust crates (`apps/api-compile/crates`).
 
 ## Agent skills

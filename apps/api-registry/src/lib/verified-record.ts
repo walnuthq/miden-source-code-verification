@@ -148,27 +148,38 @@ const readVerifiedAccount = async (
   networkId: string,
   code: string,
 ): Promise<VerifiedAccount> => {
-  const account = await db.query.verifiedAccountCodeTable.findFirst({
-    where: { networkId, code },
-  });
-  if (!account) {
-    throw notFound("account");
-  }
-  const components = await db
+  // One statement, so the account and its components are of the same moment:
+  // between two reads, a cleanup would answer an account with no component.
+  // Not a batch: on D1 a batched join answers its columns by name, and those
+  // two tables share some.
+  const rows = await db
     .select({
+      account: getColumns(verifiedAccountCodeTable),
       component: getColumns(verifiedAccountComponentTable),
       package: getColumns(packagesTable),
     })
-    .from(verifiedAccountComponentTable)
-    .innerJoin(packagesTable, eq(packagesTable.id, verifiedAccountComponentTable.packageId))
-    .where(eq(verifiedAccountComponentTable.verifiedAccountId, account.id))
+    .from(verifiedAccountCodeTable)
+    .leftJoin(
+      verifiedAccountComponentTable,
+      eq(verifiedAccountComponentTable.verifiedAccountId, verifiedAccountCodeTable.id),
+    )
+    .leftJoin(packagesTable, eq(packagesTable.id, verifiedAccountComponentTable.packageId))
+    .where(
+      and(
+        eq(verifiedAccountCodeTable.networkId, networkId),
+        eq(verifiedAccountCodeTable.code, code),
+      ),
+    )
     .orderBy(asc(verifiedAccountComponentTable.createdAt), asc(verifiedAccountComponentTable.id));
+  const [first] = rows;
+  if (!first) {
+    throw notFound("account");
+  }
   return toVerifiedAccount({
-    ...account,
-    verifiedAccountComponents: components.map((row) => ({
-      ...row.component,
-      package: row.package,
-    })),
+    ...first.account,
+    verifiedAccountComponents: rows.flatMap((row) =>
+      row.component && row.package ? [{ ...row.component, package: row.package }] : [],
+    ),
   });
 };
 

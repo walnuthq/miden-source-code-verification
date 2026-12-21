@@ -177,7 +177,7 @@ pnpm build        # build every package
 pnpm check        # what the Check workflow runs: lint, typecheck, and only the suites that need no server
 ```
 
-> `pnpm test` also runs the `api-compile` and `api-registry` suites, which call the services on `localhost:8080` and `localhost:8081` and read fixtures on Miden Testnet: start the whole stack first (`docker compose up -d --build`). `pnpm check` needs nothing running.
+> `pnpm test` also runs the `api-compile` and `api-registry` suites. The first calls the service on `localhost:8080`; the second runs the registry in process on a temporary SQLite file, and calls that same api-compile. Both read fixtures on Miden Testnet: start the stack first (`docker compose up -d --build`). `pnpm check` needs nothing running.
 
 ## API documentation
 
@@ -282,7 +282,7 @@ curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" \
 
 It deletes their verified account components and notes, then the account codes left with no component and every package nothing references any more, including one left when another source verified a playground note with a different package. A package or account code that another source also verified stays. A playground record that another source verifies again becomes that source's, so it stays too. The four deletions are one transaction: all of them happen, or none. It answers with the counts: `{ verifiedAccountComponents, verifiedAccounts, verifiedNotes, packages }`.
 
-A deleted package's `.masp` file stays in the store: nothing serves it once its row is gone, and a later verification of the same package writes it again.
+A deleted package's `.masp` file stays in the store, and can still be downloaded by its commitment; a later verification of the same package writes it again.
 
 ### Rust packages
 

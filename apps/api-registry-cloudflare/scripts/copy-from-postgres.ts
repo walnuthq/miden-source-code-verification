@@ -102,13 +102,15 @@ const TABLES: Table[] = [
 const quoted = (name: string) => `"${name}"`;
 
 // How Postgres is asked for a column, so that it answers what D1 stores: a
-// time as whole milliseconds since the epoch (the column has no time zone, and
-// the registry always read it as UTC, as `extract(epoch …)` does), JSON and
-// the package type as text.
+// time as whole milliseconds since the epoch, JSON and the package type as
+// text. The column has no time zone and the registry always read it as UTC, as
+// `extract(epoch …)` does, so every answer keeps its time. The time is cut to
+// the millisecond before the arithmetic, which is then exact on any Postgres
+// (before 14, `extract` answers a double).
 const selected = ({ name, kind }: Table["columns"][number]) => {
   const column = quoted(name);
   if (kind === "time") {
-    return `floor(extract(epoch from ${column}) * 1000)::bigint::text as ${column}`;
+    return `round((extract(epoch from date_trunc('milliseconds', ${column})) * 1000)::numeric)::bigint::text as ${column}`;
   }
   return kind === "json" || kind === "enum" ? `${column}::text as ${column}` : column;
 };
@@ -171,6 +173,8 @@ const readD1 = async (d1: D1Database, table: Table): Promise<Row[]> => {
 // has a size of its own to stay under.
 const MAX_BATCH_BYTES = 1_000_000;
 const MAX_BATCH_STATEMENTS = 50;
+// D1 holds 2,000,000 bytes in a row; the registry refuses a package over this.
+const MAX_ROW_BYTES = 1_900_000;
 
 const bytesOf = (row: Row) =>
   Object.values(row).reduce<number>(
@@ -182,7 +186,19 @@ const copy = async (d1: D1Database, source: Map<string, Row[]>) => {
   for (const table of TABLES) {
     if ((await count(d1, table)) > 0) {
       console.error(`The target isn't empty: ${table.name} has rows. Nothing was copied.`);
-      process.exit(1);
+      return false;
+    }
+  }
+  // Before the first write: a row D1 would refuse stops the copy with nothing
+  // copied, not halfway.
+  for (const table of TABLES) {
+    for (const row of source.get(table.name) ?? []) {
+      if (bytesOf(row) > MAX_ROW_BYTES) {
+        console.error(
+          `${table.name} ${String(row.id)} is ${bytesOf(row)} bytes, over what a D1 row may hold. Nothing was copied.`,
+        );
+        return false;
+      }
     }
   }
   const started = Date.now();
@@ -212,6 +228,7 @@ const copy = async (d1: D1Database, source: Map<string, Row[]>) => {
     console.log(`${table.name}: ${rows.length} rows copied`);
   }
   console.log(`Copied in ${((Date.now() - started) / 1000).toFixed(1)} s.`);
+  return true;
 };
 
 // A value with every object's keys in order, so that two JSON texts of the
@@ -274,9 +291,10 @@ const check = async (d1: D1Database, source: Map<string, Row[]>) => {
   }
   if (differences > 0) {
     console.error(`${differences} differences.`);
-    process.exit(1);
+    return false;
   }
   console.log("No difference.");
+  return true;
 };
 
 const { values } = parseScriptArgs({ check: { type: "boolean", default: false } });
@@ -292,7 +310,8 @@ if (!postgresUrl) {
 const source = await readPostgres(postgresUrl);
 const { d1, close } = await openD1(target);
 try {
-  await (values.check ? check(d1, source) : copy(d1, source));
+  const done = await (values.check ? check(d1, source) : copy(d1, source));
+  process.exitCode = done ? 0 : 1;
 } finally {
   await close();
 }

@@ -42,7 +42,11 @@ export const openSqliteDatabase = (file: string): Database => {
           client.exec("commit");
           return results as BatchResponse<T>;
         } catch (error) {
-          client.exec("rollback");
+          // SQLite has rolled back by itself after some errors (a full disk):
+          // a second rollback would throw, and hide the first error.
+          if (client.isTransaction) {
+            client.exec("rollback");
+          }
           throw error;
         }
       } catch (error) {
@@ -56,6 +60,7 @@ type BatchResponse<T extends readonly Statement[]> = { [K in keyof T]: T[K]["_"]
 
 /** Applies the migrations in `folder` that the file doesn't have yet. */
 export const migrateSqliteDatabase = (file: string, folder: string) => {
+  mkdirSync(path.dirname(file), { recursive: true });
   const client = new DatabaseSync(file, { timeout: BUSY_TIMEOUT_MS });
   try {
     client.exec("pragma foreign_keys = on;");
