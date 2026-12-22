@@ -20,7 +20,7 @@ Before working in one of these areas, read its file in `docs/claude/`. Their rul
 
 ## Agent skills
 
-Run `/mattpocock-skills:code-review main` (not the built-in `/code-review`) before handing a PR to the user; it reviews against `CODING_STANDARDS.md`.
+Run `/mattpocock-skills:code-review main` (not the built-in `/code-review`) before handing a PR to the user; it reviews against `CODING_STANDARDS.md`. Commit first: the plugin's version (1.3.1) reviews only committed changes.
 
 ### Issue tracker
 
