@@ -56,11 +56,14 @@
       },
     ],
   },
-  "migrations": [
-    {
-      "new_sqlite_classes": ["Compiler"],
-      "tag": "v1",
+  // The Durable Object classes that exist now, not a history of `migrations`.
+  // One-way: Cloudflare refuses a later deploy that goes back to `migrations`.
+  // `"state": "deleted"` here would erase a class's storage for good.
+  "exports": {
+    "Compiler": {
+      "type": "durable-object",
+      "storage": "sqlite",
     },
-  ],
+  },
   "upload_source_maps": true,
 }
