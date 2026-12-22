@@ -75,6 +75,7 @@ store.sqlite3
 
 # Cloudflare
 .wrangler
+.cloudflare/
 .dev.vars*
 
 # Agents. Shared: CLAUDE.md, the guides in docs/claude, the skills in

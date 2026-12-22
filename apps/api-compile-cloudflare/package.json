@@ -4,12 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "cf workers types && tsc --noEmit",
     "lint": "oxlint --deny-warnings && oxfmt --check",
     "format": "oxfmt && oxlint --fix",
-    "cf:typegen": "wrangler types",
-    "cf:deploy": "wrangler deploy",
-    "cf:dev": "wrangler dev"
+    "cf:typegen": "cf workers types",
+    "cf:deploy": "cf deploy --force",
+    "cf:dev": "cf dev"
   },
   "dependencies": {
     "@cloudflare/containers": "0.3.7",
@@ -17,6 +17,7 @@
   },
   "devDependencies": {
     "@types/node": "26.6.12",
+    "cf": "1.2.0",
     "typescript": "7.1.2",
     "wrangler": "4.176.1"
   }

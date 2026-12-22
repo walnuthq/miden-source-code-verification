@@ -13,6 +13,7 @@
 **/build
 **/.react-router
 **/.wrangler
+**/.cloudflare
 **/target
 
 # Secrets — never copy real env files into the image

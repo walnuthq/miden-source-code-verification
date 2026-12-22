@@ -23,7 +23,7 @@ D1's limits, from Cloudflare's documentation in December 2026:
 - **The lookups by id and by root read joined rows, not nested JSON**: SQLite builds a nested relational result as a single value, and a few packages with their sources would pass 2 MB. An account and its components come from one statement, so a cleanup can't fall between two reads and answer an account with no component.
 - **Times are whole milliseconds, ids are lowercase UUIDs as text**, both made in code. As text the ids sort as Postgres's `uuid` did, and the times are unchanged on the wire, which was already to the millisecond. Cursors keep their microsecond format ([ADR 0017](0017-verified-records-are-listed-by-page.md)).
 - **No SQL, parameter or driver message reaches a client**, on either store: `hideQueryErrors` hides a failed query and a failed batch (`DatabaseBatchError`) alike.
-- **The deploy applies the migrations** with `wrangler d1 migrations apply --remote`, before `wrangler deploy`. One Cloudflare API token does both: the deploy workflow's, which needs D1 Edit. A self-hosted registry applies them to its file as it starts.
+- **The deploy applies the migrations** with `cf d1 migrations apply`, before `cf deploy` (Wrangler until the Workers moved to `cf`, 2026-12-22). One Cloudflare API token does both: the deploy workflow's, which needs D1 Edit. A self-hosted registry applies them to its file as it starts.
 - **`VERIFICATIONS_PAUSED` stays**: the pause built for the move answers `503` with `Retry-After` on the verification routes and the cleanup, for any later maintenance that must find the records unchanged (README, "Pausing verifications").
 
 ## Consequences

@@ -19,7 +19,7 @@ export const DATABASE_READ_TIMEOUT_MS = 10_000;
 export const LIST_TIMEOUT_MS = 4_000;
 
 // The request header that holds the visitor's address, where the platform sets
-// it and a visitor can't: `cf-connecting-ip` on Cloudflare (wrangler.jsonc).
+// it and a visitor can't: `cf-connecting-ip` on Cloudflare (cloudflare.config.ts).
 // Unset by default: a server reached directly gets whatever headers its visitor
 // sends.
 export const VISITOR_ADDRESS_HEADER = process.env.VISITOR_ADDRESS_HEADER;

@@ -11,7 +11,7 @@ import {
 } from "../../api-registry/__tests__/registry.ts";
 import { createD1Database } from "../src/d1-database";
 
-// The registry's migrations as Wrangler applies them: each folder's
+// The registry's migrations as `cf` applies them: each folder's
 // `migration.sql`, in the order of the folders' names, a statement at a time.
 const migrationStatements = () =>
   readdirSync(MIGRATIONS_DIR)

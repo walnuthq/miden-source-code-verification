@@ -4,12 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "cf workers types && tsc --noEmit",
     "lint": "oxlint --deny-warnings && oxfmt --check",
     "format": "oxfmt && oxlint --fix",
-    "cf:typegen": "wrangler types",
-    "cf:dev": "pnpm --filter miden-source-code-verification-web-viewer... build && cp _headers ../web-viewer/build/client/ && wrangler dev --port 5174",
-    "cf:deploy": "VITE_API_REGISTRY_URL=https://miden-source-code-verification-api-registry.walnut.dev VITE_WEB_VERIFIER_URL=https://miden-verify.walnut.dev VITE_EXPLORER_TESTNET_URL=https://testnet.midenscan.com VITE_EXPLORER_DEVNET_URL=https://devnet.midenscan.com VITE_EXPLORER_MAINNET_URL=https://explorer.mainnet.miden.io pnpm --filter miden-source-code-verification-web-viewer... build && cp _headers ../web-viewer/build/client/ && wrangler deploy"
+    "cf:typegen": "cf workers types",
+    "cf:dev": "pnpm --filter miden-source-code-verification-web-viewer... build && cp _headers ../web-viewer/build/client/ && cf dev --port 5174",
+    "cf:deploy": "VITE_API_REGISTRY_URL=https://miden-source-code-verification-api-registry.walnut.dev VITE_WEB_VERIFIER_URL=https://miden-verify.walnut.dev VITE_EXPLORER_TESTNET_URL=https://testnet.midenscan.com VITE_EXPLORER_DEVNET_URL=https://devnet.midenscan.com VITE_EXPLORER_MAINNET_URL=https://explorer.mainnet.miden.io pnpm --filter miden-source-code-verification-web-viewer... build && cp _headers ../web-viewer/build/client/ && cf deploy --force"
   },
   "dependencies": {
     "miden-source-code-verification-web-viewer": "workspace:*",
@@ -17,6 +17,7 @@
   },
   "devDependencies": {
     "@types/node": "26.6.12",
+    "cf": "1.2.0",
     "typescript": "7.1.2",
     "wrangler": "4.176.1"
   }

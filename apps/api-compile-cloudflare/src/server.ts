@@ -32,7 +32,7 @@ const IMPORT_TIMEOUT_MS = 120_000;
 const COMPILE_TIMEOUT_MS = 120_000;
 
 // The single container instance. It runs in Western Europe, next to the
-// Miden nodes (`constraints.regions` in wrangler.jsonc places it); the
+// Miden nodes (`constraints.regions` in cloudflare.config.ts places it); the
 // Durable Object routing to it is hinted there too, so requests don't cross
 // the Atlantic twice. A location hint only applies when the Durable Object is
 // first created, hence a name of its own.
