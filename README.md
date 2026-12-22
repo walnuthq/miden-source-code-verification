@@ -216,7 +216,7 @@ pnpm --filter miden-source-code-verification-web-verifier-cloudflare cf:deploy
 pnpm --filter miden-source-code-verification-web-viewer-cloudflare cf:deploy
 ```
 
-These wrap the vendor-neutral services; deleting them removes Cloudflare with no impact on the core apps. api-compile runs as a single Cloudflare Container (`max_instances: 1`, instance type `basic`: 1/4 vCPU, 1 GiB of memory, 4 GB of disk), set in `apps/api-compile-cloudflare/wrangler.jsonc`. On push to `main`, a dedicated workflow per service deploys it automatically — and only when that service is affected:
+These wrap the vendor-neutral services; deleting them removes Cloudflare with no impact on the core apps. api-compile runs as a single Cloudflare Container (`maxInstances: 1`, instance type `basic`: 1/4 vCPU, 1 GiB of memory, 4 GB of disk), set in `apps/api-compile-cloudflare/cloudflare.config.ts`. On push to `main`, a dedicated workflow per service deploys it automatically — and only when that service is affected:
 
 - `.github/workflows/deploy-api-compile-cloudflare.yml`
 - `.github/workflows/deploy-api-registry-cloudflare.yml`
@@ -225,15 +225,17 @@ These wrap the vendor-neutral services; deleting them removes Cloudflare with no
 
 Each runs only when its own `apps/<service>/**` or `apps/<service>-cloudflare/**` paths change (or a shared `pnpm-lock.yaml` / `pnpm-workspace.yaml`), so an unrelated change never redeploys every service. Each can also be triggered manually via `workflow_dispatch`, and all require the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets.
 
-The api-compile workflow caches the container image's layers in the GitHub Actions cache, so a deploy that leaves the helper tools' crates untouched skips their compiles. wrangler's own `docker build` takes no cache flags, so the workflow first builds the image on a Buildx builder from that cache, then points wrangler at the same builder (`BUILDX_BUILDER`). The first run after the cache is empty or evicted (unused for 7 days, or over the 10 GB repository cap) builds from scratch.
+Each is configured in its `cloudflare.config.ts` and deployed with Cloudflare's `cf` CLI, which builds it with Wrangler (`wrangler.config.ts` holds the build settings).
+
+The api-compile workflow caches the container image's layers in the GitHub Actions cache, so a deploy that leaves the helper tools' crates untouched skips their compiles. `cf`'s own `docker build` takes no cache flags, so the workflow first builds the image on a Buildx builder from that cache, then points `cf` at the same builder (`BUILDX_BUILDER`). The first run after the cache is empty or evicted (unused for 7 days, or over the 10 GB repository cap) builds from scratch.
 
 ### Database migrations
 
-The registry has one set of Drizzle migrations (`apps/api-registry/drizzle`), in SQLite's dialect. A self-hosted registry applies the pending ones to its SQLite file each time it starts. In production the records are in the D1 database `miden-source-code-verification-registry`, bound to the Worker as `DB`: the api-registry workflow applies the pending migrations to it (`wrangler d1 migrations apply … --remote`, with the Cloudflare token, which needs the D1 Edit permission), then deploys the Worker. A migration that fails stops the deploy.
+The registry has one set of Drizzle migrations (`apps/api-registry/drizzle`), in SQLite's dialect. A self-hosted registry applies the pending ones to its SQLite file each time it starts. In production the records are in the D1 database `miden-source-code-verification-registry`, bound to the Worker as `DB`: the api-registry workflow applies the pending migrations to it (`cf d1 migrations apply`, with the Cloudflare token, which needs the D1 Edit permission), then deploys the Worker. A migration that fails stops the deploy.
 
 Until the deploy finishes, and for longer if it fails, the Worker still running is the previous version, on the new schema. So each migration must keep working with the code already deployed. Adding a table, or a column that is nullable or has a default, is safe. Renaming or dropping something takes two releases: first ship code that no longer uses it, then the migration that removes it. For many other changes SQLite has to rebuild the table, which on D1 deletes the rows of the tables that reference it: see `docs/claude/database-migrations.md` before shipping one.
 
-Generate migrations with `pnpm --filter miden-source-code-verification-api-registry db:generate` and commit them with the schema change. Don't change the production database by hand: it bypasses the migrations table the workflow relies on. D1 can go back to any minute of its last 30 days (`wrangler d1 time-travel`).
+Generate migrations with `pnpm --filter miden-source-code-verification-api-registry db:generate` and commit them with the schema change. Don't change the production database by hand: it bypasses the migrations table the workflow relies on. D1 can go back to any minute of its last 30 days (`cf d1 time-travel restore`).
 
 ### Rate limiting
 
@@ -249,7 +251,7 @@ The registry limits how many verifications one client address may request, and, 
 
 Behind a reverse proxy, set `TRUST_PROXY_HOPS` with the limits: at `0` every client has the proxy's address, so all of them share one budget. Set higher than the real number, it lets a client forge its address. The count is in memory, so several registry processes each keep their own.
 
-On Cloudflare the limits are 30 verifications and 60 pages or packages per 60 seconds, set by the same variables in `apps/api-registry-cloudflare/wrangler.jsonc`, and a Durable Object per address and limit keeps the count. `TRUST_PROXY_HOPS` stays unset there. A Worker that calls the registry for its users passes each one's address as `x-real-ip`, which Cloudflare honours only within the same zone; otherwise its users share one budget with every other Worker. The web-viewer does so for the lists and the package lookup, with the address it finds in the request header that `VISITOR_ADDRESS_HEADER` names: `cf-connecting-ip` on Cloudflare, unset elsewhere. Elsewhere the registry ignores `x-real-ip`, so with a `READ_RATE_LIMIT` all of a self-hosted web-viewer's visitors share one budget.
+On Cloudflare the limits are 30 verifications and 60 pages or packages per 60 seconds, set by the same variables in `apps/api-registry-cloudflare/cloudflare.config.ts`, and a Durable Object per address and limit keeps the count. `TRUST_PROXY_HOPS` stays unset there. A Worker that calls the registry for its users passes each one's address as `x-real-ip`, which Cloudflare honours only within the same zone; otherwise its users share one budget with every other Worker. The web-viewer does so for the lists and the package lookup, with the address it finds in the request header that `VISITOR_ADDRESS_HEADER` names: `cf-connecting-ip` on Cloudflare, unset elsewhere. Elsewhere the registry ignores `x-real-ip`, so with a `READ_RATE_LIMIT` all of a self-hosted web-viewer's visitors share one budget.
 
 ### Pausing verifications
 
@@ -262,18 +264,18 @@ VERIFICATIONS_PAUSED=1 docker compose up -d api-registry   # pause
 docker compose up -d api-registry                           # resume
 ```
 
-On Cloudflare it is a secret, not a variable of `wrangler.jsonc`, so setting or deleting it takes effect at once, with no deploy, and a deploy in between keeps it. From `apps/api-registry-cloudflare`:
+On Cloudflare it is a secret, not a variable of `cloudflare.config.ts`, so setting or deleting it takes effect at once, with no deploy, and a deploy in between keeps it. From `apps/api-registry-cloudflare`:
 
 ```bash
-pnpm exec wrangler secret put VERIFICATIONS_PAUSED      # pause: type any value
-pnpm exec wrangler secret delete VERIFICATIONS_PAUSED   # resume
+pnpm exec wrangler secret put VERIFICATIONS_PAUSED --name miden-source-code-verification-api-registry      # pause: type any value
+pnpm exec wrangler secret delete VERIFICATIONS_PAUSED --name miden-source-code-verification-api-registry   # resume
 ```
 
 A verification or a cleanup already under way when the pause starts still changes the records, so wait 10 minutes before relying on them. The web-verifier resends a `503` up to 3 times, a minute apart here, then shows it as a busy verifier.
 
 ### Cleaning up playground verifications
 
-The Miden playground verifies throwaway deploys with `source: "miden-playground"`. `POST /admin/playground/cleanup` deletes those older than 24 hours (by when the component or note was verified). It needs `Authorization: Bearer $ADMIN_TOKEN` and answers 404 when the registry has no `ADMIN_TOKEN`; on Cloudflare, set it with `wrangler secret put ADMIN_TOKEN`:
+The Miden playground verifies throwaway deploys with `source: "miden-playground"`. `POST /admin/playground/cleanup` deletes those older than 24 hours (by when the component or note was verified). It needs `Authorization: Bearer $ADMIN_TOKEN` and answers 404 when the registry has no `ADMIN_TOKEN`; on Cloudflare, set it with `wrangler secret put ADMIN_TOKEN --name miden-source-code-verification-api-registry`:
 
 ```bash
 curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" \
@@ -301,13 +303,13 @@ The two front-ends have localhost defaults. Their production URLs are set in the
 | `web-viewer`   | `VITE_EXPLORER_TESTNET_URL` | `https://testnet.midenscan.com`     | build time | `cf:deploy` in `apps/web-viewer-cloudflare/package.json`   |
 | `web-viewer`   | `VITE_EXPLORER_DEVNET_URL`  | `https://devnet.midenscan.com`      | build time | `cf:deploy` in `apps/web-viewer-cloudflare/package.json`   |
 | `web-viewer`   | `VITE_EXPLORER_MAINNET_URL` | `https://explorer.mainnet.miden.io` | build time | `cf:deploy` in `apps/web-viewer-cloudflare/package.json`   |
-| `web-viewer`   | `API_REGISTRY_URL`          | `http://localhost:8081`             | runtime    | `vars` in `apps/web-viewer-cloudflare/wrangler.jsonc`      |
-| `web-viewer`   | `VISITOR_ADDRESS_HEADER`    | None                                | runtime    | `vars` in `apps/web-viewer-cloudflare/wrangler.jsonc`      |
+| `web-viewer`   | `API_REGISTRY_URL`          | `http://localhost:8081`             | runtime    | `env` in `apps/web-viewer-cloudflare/cloudflare.config.ts` |
+| `web-viewer`   | `VISITOR_ADDRESS_HEADER`    | None                                | runtime    | `env` in `apps/web-viewer-cloudflare/cloudflare.config.ts` |
 
 To point a deploy elsewhere, edit these files, not the dashboard:
 
 - **Build-time (`VITE_*`) variables** are baked into the bundles when `cf:deploy` builds the app in GitHub Actions. Cloudflare only receives the built files, so a Worker variable set in the dashboard never reaches them.
-- **Runtime variables** come from `vars` in `wrangler.jsonc`. `wrangler deploy` overwrites any variable set in the dashboard with those values. For `wrangler dev`, override them in the package's `.dev.vars`.
+- **Runtime variables** come from `env` in `cloudflare.config.ts`. `cf deploy` overwrites any variable set in the dashboard with those values. For `cf dev`, override them in the package's `.dev.vars`.
 
 The `VITE_*` variables are also `--build-arg`s of the `web-verifier` and `web-viewer` Docker images.
 

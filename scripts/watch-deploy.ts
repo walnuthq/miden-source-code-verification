@@ -23,15 +23,17 @@ const RUNS_TIMEOUT_MS = 90 * 60_000;
 const ROLLOUT_TIMEOUT_MS = 60 * 60_000;
 
 const API_COMPILE_WORKFLOW = "Deploy api-compile to Cloudflare";
-const API_COMPILE_DIR = "apps/api-compile-cloudflare";
-// `wrangler containers list --json` in API_COMPILE_DIR gives this id.
+// Every wrangler call runs here, in a package that has Wrangler, and names what
+// it asks about: the Workers are configured for `cf`, not in a wrangler.jsonc.
+const WRANGLER_DIR = "apps/api-compile-cloudflare";
+// `wrangler containers list --json` in WRANGLER_DIR gives this id.
 const CONTAINER_APP_ID = "a03da77b-dc78-405c-a47b-6613bf068a08";
 
 type Service = {
   name: string;
   workflow: string;
-  // The Worker's wrangler project, when the service is a Worker.
-  workerDir?: string;
+  // The Worker's name, when the service is a Worker.
+  worker?: string;
 };
 
 const SERVICES: Service[] = [
@@ -40,22 +42,22 @@ const SERVICES: Service[] = [
   {
     name: "api-compile",
     workflow: API_COMPILE_WORKFLOW,
-    workerDir: API_COMPILE_DIR,
+    worker: "miden-source-code-verification-api-compile",
   },
   {
     name: "api-registry",
     workflow: "Deploy api-registry to Cloudflare",
-    workerDir: "apps/api-registry-cloudflare",
+    worker: "miden-source-code-verification-api-registry",
   },
   {
     name: "web-viewer",
     workflow: "Deploy web-viewer to Cloudflare",
-    workerDir: "apps/web-viewer-cloudflare",
+    worker: "miden-source-code-verification-web-viewer",
   },
   {
     name: "web-verifier",
     workflow: "Deploy web-verifier to Cloudflare",
-    workerDir: "apps/web-verifier-cloudflare",
+    worker: "miden-source-code-verification-web-verifier",
   },
   { name: "Pages", workflow: "Deploy Pages" },
 ];
@@ -98,8 +100,8 @@ const log = (message: string) => {
 const exec = async (command: string, args: string[]) =>
   (await run(command, args, { maxBuffer: 16 * 1024 * 1024 })).stdout.trim();
 
-const wrangler = (dir: string, args: string[]) =>
-  exec("pnpm", ["-C", dir, "exec", "wrangler", ...args]);
+const wrangler = (args: string[]) =>
+  exec("pnpm", ["-C", WRANGLER_DIR, "exec", "wrangler", ...args]);
 
 // A gh or wrangler call can fail on a network blip; a poll retries it on the
 // next tick instead of ending the watch.
@@ -169,17 +171,15 @@ const failedJobs = async (r: Run) =>
   ]);
 
 const containers = async <T>(command: "info" | "instances") =>
-  JSON.parse(
-    await wrangler(API_COMPILE_DIR, ["containers", command, CONTAINER_APP_ID, "--json"]),
-  ) as T;
+  JSON.parse(await wrangler(["containers", command, CONTAINER_APP_ID, "--json"])) as T;
 
 const containerInfo = () => containers<ContainerInfo>("info");
 const containerInstances = () => containers<ContainerInstance[]>("instances");
 
 // `wrangler deployments status` has no --json; its text prints `Created:` and
 // `Version(s):  (100%) <uuid>`, one percentage line per version.
-const workerDeployment = async (dir: string): Promise<WorkerDeployment> => {
-  const text = await wrangler(dir, ["deployments", "status"]);
+const workerDeployment = async (worker: string): Promise<WorkerDeployment> => {
+  const text = await wrangler(["deployments", "status", "--name", worker]);
   const created = /^Created:\s+(\S+)/m.exec(text)?.[1] ?? "?";
   const versions = [...text.matchAll(/\((\d+%)\)\s+(\S+)/g)].map(
     ([, share, id]) => `${id} (${share})`,
@@ -354,10 +354,12 @@ const main = async () => {
 
   const workers = SERVICES.flatMap((service) => {
     const r = byWorkflow.get(service.workflow);
-    return r && service.workerDir ? [{ ...service, r, dir: service.workerDir }] : [];
+    return r && service.worker ? [{ ...service, r, worker: service.worker }] : [];
   });
   const deployments = await Promise.all(
-    workers.map(({ dir }) => attempt(`deployments status in ${dir}`, () => workerDeployment(dir))),
+    workers.map(({ worker }) =>
+      attempt(`deployments status of ${worker}`, () => workerDeployment(worker)),
+    ),
   );
   workers.forEach(({ name, r }, i) => {
     const deployment = deployments[i];

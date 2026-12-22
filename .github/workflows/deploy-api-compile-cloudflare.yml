@@ -43,11 +43,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Layer caching. wrangler runs a plain `docker build --load` with no cache
+      # Layer caching. cf runs a plain `docker build --load` with no cache
       # flags, so a cold runner would install the Rust toolchain and compile the
       # helper crates' dependency tree (miden-client and the VM crates) from
       # scratch. Warm a BuildKit builder from the GitHub Actions cache first:
-      # wrangler's build then runs on that builder (BUILDX_BUILDER below) and
+      # cf's build then runs on that builder (BUILDX_BUILDER below) and
       # finds every unchanged layer locally. The dependency tree compiles in a
       # layer of its own, so editing a crate's sources only rebuilds the crates.
       - name: Set up Docker Buildx
@@ -57,15 +57,15 @@ jobs:
       - name: Warm the image build cache
         uses: docker/build-push-action@v7
         with:
-          # Must match wrangler's build (wrangler.jsonc `image` and
-          # `image_build_context`, linux/amd64) for the cache keys to line up.
+          # Must match cf's build (cloudflare.config.ts `dockerfile` and
+          # `buildContext`, linux/amd64) for the cache keys to line up.
           context: .
           file: apps/api-compile/Dockerfile
           platforms: linux/amd64
           provenance: false
           # Load the image, not just `type=cacheonly`: on a full cache hit
           # BuildKit only matches the layers' keys and never downloads them, so
-          # wrangler's build (which can't read the GHA cache) would start over.
+          # cf's build (which can't read the GHA cache) would start over.
           # Loading pulls the layers into the builder.
           load: true
           cache-from: type=gha,scope=api-compile
@@ -73,7 +73,7 @@ jobs:
           # image's layers: it holds the expensive compiles.
           cache-to: type=gha,scope=api-compile,mode=max
 
-      # wrangler builds the container image (apps/api-compile/Dockerfile), from
+      # cf builds the container image (apps/api-compile/Dockerfile), from
       # the warm cache above, and pushes it to Cloudflare's registry.
       - name: Deploy api-compile to Cloudflare
         working-directory: apps/api-compile-cloudflare

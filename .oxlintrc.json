@@ -8,13 +8,7 @@
     "typescript/no-explicit-any": "error",
     "typescript/no-non-null-assertion": "error"
   },
-  "ignorePatterns": [
-    "**/worker-configuration.d.ts",
-    "**/drizzle",
-    "**/components/ui",
-    "**/.agents",
-    "**/.claude"
-  ],
+  "ignorePatterns": ["**/drizzle", "**/components/ui", "**/.agents", "**/.claude"],
   "overrides": [
     {
       "files": [

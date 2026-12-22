@@ -62,7 +62,10 @@ export default {
   fetch(request, env, ctx) {
     d1 ??= env.DB;
     maspBucket ??= env.MASP_BUCKET;
-    verificationCounters ??= env.VERIFICATION_COUNTER;
+    // `cf` types a binding by its class only when cloudflare.config.ts imports
+    // this module, and the scripts import that file in Node.
+    verificationCounters ??=
+      env.VERIFICATION_COUNTER as DurableObjectNamespace<VerificationCounter>;
     return fetchHandler(request, env, ctx);
   },
 } satisfies ExportedHandler<Env>;

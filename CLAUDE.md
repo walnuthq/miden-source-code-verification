@@ -9,7 +9,7 @@ Before working in one of these areas, read its file in `docs/claude/`. Their rul
 | A new per-package registry column that the web-viewer reads, admin routes, `ADMIN_TOKEN`                                     | `registry-backfill.md`   |
 | Writing or running the api-compile and api-registry suites, fixtures (`packages/test-utils`), which network a test may touch | `testing.md`             |
 | After a merge: checking a deploy or an api-compile container rollout, anything that touches production                       | `deploys.md`             |
-| Running api-compile or api-registry on the host, checking UI changes, `wrangler dev` in `apps/*-cloudflare`                  | `local-development.md`   |
+| Running api-compile or api-registry on the host, checking UI changes, `cf dev` in `apps/*-cloudflare`                        | `local-development.md`   |
 | Bumping dependencies, pnpm or `packageManager`                                                                               | `dependency-bumps.md`    |
 
 # Rules that bite outside their area
