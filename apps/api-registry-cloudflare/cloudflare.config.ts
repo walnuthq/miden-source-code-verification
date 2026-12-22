@@ -18,7 +18,7 @@ export default defineConfig({
     env: {
       PORT: bindings.text("8081"),
       ALLOWED_ORIGINS: bindings.text(
-        "https://miden-verify.walnut.dev,https://miden-source-code-verification-web-verifier.walnut.dev,https://playground.miden.xyz,https://miden-playground.walnut.dev,https://qa-miden-playground.walnuthq.workers.dev,https://testnet.midenscan.com,https://devnet.midenscan.com,https://explorer.devnet.miden.io,https://explorer.testnet.miden.io",
+        "https://miden-verify.walnut.dev,https://miden-source-code-verification-web-verifier.walnut.dev,https://playground.miden.xyz,https://miden-playground.walnut.dev,https://qa-miden-playground.walnuthq.workers.dev,https://qa-miden-playground-web.walnuthq.workers.dev,https://testnet.midenscan.com,https://devnet.midenscan.com,https://explorer.devnet.miden.io,https://explorer.testnet.miden.io",
       ),
       API_COMPILE_URL: bindings.text(
         "https://miden-source-code-verification-api-compile.walnut.dev",
