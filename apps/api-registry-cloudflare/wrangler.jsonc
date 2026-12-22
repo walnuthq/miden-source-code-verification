@@ -48,12 +48,15 @@
       },
     ],
   },
-  "migrations": [
-    {
-      "tag": "v1",
-      "new_sqlite_classes": ["VerificationCounter"],
+  // The Durable Object classes that exist now, not a history of `migrations`.
+  // One-way: Cloudflare refuses a later deploy that goes back to `migrations`.
+  // `"state": "deleted"` here would erase a class's storage for good.
+  "exports": {
+    "VerificationCounter": {
+      "type": "durable-object",
+      "storage": "sqlite",
     },
-  ],
+  },
   // Compiled packages (`.masp`), keyed `<commitment>.masp`, served by
   // `GET /v1/:networkId/packages/masp/:file`. `wrangler dev` uses a local
   // simulated bucket. Create the real one with:

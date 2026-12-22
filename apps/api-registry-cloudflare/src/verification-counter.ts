@@ -13,7 +13,7 @@ const WINDOW = "window";
 // Counts one client address's requests against a limit, for every isolate of the
 // Worker: each address has an object of its own per limit, and an object is a
 // single instance. It is named after the first limit, on verifications:
-// renaming a Durable Object class takes a migration.
+// renaming a Durable Object class takes a `renamed` entry in `exports`.
 // The window is in storage, since an object loses its memory after 10 idle
 // seconds, and a client that paused would get a new budget.
 export class VerificationCounter extends DurableObject<Env> {
